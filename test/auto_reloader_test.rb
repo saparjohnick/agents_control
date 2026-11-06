@@ -24,14 +24,29 @@ module AgentsControl
       assert_equal 1, @restarted
     end
 
-    # The regression this guards: a local commit moves HEAD alone,
-    # same as it does all day in this project's own checkout — it must
-    # never be mistaken for a pull.
-    def test_a_local_commit_does_not_fire_because_the_upstream_ref_does_not_move
+    # A local commit moves HEAD alone, same as it does all day in this
+    # project's own checkout — it must never be mistaken for a pull.
+    # HEAD having moved past upstream, not caught up to it, is what
+    # rules this out.
+    def test_a_local_commit_does_not_fire_because_head_outruns_upstream
       reloader = build(head: "old", upstream: "old")
       reloader.start
 
       advance(reloader, head: "new-local-commit", upstream: "old")
+      reloader.tick
+
+      assert_equal 0, @restarted
+    end
+
+    # The regression this guards: on 2026-11-06 this daemon restarted
+    # itself — and didn't come back — within a minute of `git push`
+    # from its own checkout. A push catches upstream up to HEAD without
+    # moving HEAD a second time; only HEAD moving is allowed to fire this.
+    def test_pushing_an_already_committed_change_does_not_fire
+      reloader = build(head: "local-commit", upstream: "old")
+      reloader.start
+
+      advance(reloader, head: "local-commit", upstream: "local-commit")
       reloader.tick
 
       assert_equal 0, @restarted

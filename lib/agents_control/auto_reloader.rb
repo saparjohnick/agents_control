@@ -9,11 +9,15 @@ module AgentsControl
   # code in the first place — which is a separate, more cautious call
   # to make, gated by its own config key and a multi-day delay.
   #
-  # Watches the upstream branch moving, not HEAD: this daemon often
-  # runs from the very checkout it's being developed in, where HEAD
-  # moves on every local commit — restarting on each of those would
-  # make iterating on this project itself unworkable. A pull is what
-  # moves the local copy of the upstream ref; a local commit never does.
+  # Watches HEAD moving, requiring it to land exactly on the upstream
+  # ref: a pull is the only thing that moves HEAD itself to match
+  # upstream in one step. A local commit moves HEAD alone, leaving it
+  # short of upstream — caught by requiring the two to match. A later
+  # `git push` of that commit then catches upstream up to HEAD, but
+  # that isn't a pull either: HEAD itself doesn't move a second time —
+  # confirmed the hard way, when this daemon restarted itself (and
+  # then didn't come back on its own) within a minute of `git push`
+  # from this very checkout, a push, not a pull.
   #
   # No delay here on purpose, unlike AutoUpdater: whoever pulled the
   # code already decided to trust it today, not after it's sat
@@ -35,7 +39,7 @@ module AgentsControl
     def start
       return self unless enabled? && @on_update && @git.checkout?
 
-      @last_upstream = upstream
+      @last_head = head
       @running = true
       @thread = Thread.new { tick while @running }
       self
@@ -58,17 +62,11 @@ module AgentsControl
 
     def enabled? = @config.nil? || @config.get("daemon.auto_reload", true)
 
-    # A pull moves the local copy of the upstream branch, not just
-    # HEAD — a local commit moves HEAD alone, leaving the upstream ref
-    # exactly where it was. Watching the upstream ref, not HEAD, is
-    # what tells "someone pulled" apart from "someone's mid-edit,
-    # committing in the very checkout this daemon runs from" — which
-    # is this project's own daily workflow, and must never trigger a restart.
     def restart_if_pulled
-      current = upstream
-      moved = current && current != @last_upstream
-      @last_upstream = current
-      return unless moved && current == head
+      current = head
+      moved = current && current != @last_head
+      @last_head = current
+      return unless moved && current == upstream
 
       log("pulled to #{current.slice(0, 7)} — restarting into it")
       @running = false
