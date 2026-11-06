@@ -46,12 +46,17 @@ namespace :version do
   end
 end
 
-desc "Full release: tests, sync plugin manifests, tag/push/build/publish the gem, " \
-     "cut a GitHub release, tag the plugin for Claude Code's own marketplace tooling"
+desc "Full release: tests, sync plugin manifests, tag/push/build the gem, cut a GitHub " \
+     "release, tag the plugin for Claude Code's own marketplace tooling, publish the gem last"
 task ship: [:test, "version:sync"] do
   sh "claude", "plugin", "validate", ".", "--strict"
 
-  Rake::Task["release"].invoke
+  # bundler/gem_tasks' own "release" runs build, guard_clean,
+  # source_control_push and rubygem_push as one unit — invoked here as
+  # its separate pieces instead, so rubygem_push can run last (below).
+  Rake::Task["build"].invoke
+  Rake::Task["release:guard_clean"].invoke
+  Rake::Task["release:source_control_push"].invoke
 
   require_relative "lib/agents_control/version"
   version = AgentsControl::VERSION
@@ -64,4 +69,11 @@ task ship: [:test, "version:sync"] do
 
   sh "gh", "release", "create", "v#{version}", "--title", "v#{version}", "--notes-file", notes
   sh "claude", "plugin", "tag", ".", "--push", "-m", "agents-control %s"
+
+  # Last on purpose: this is the one step that waits on a human for an
+  # OTP code, and RubyGems has no "already pushed, skip" check the way
+  # the git tag/push above does — nothing to resume cleanly if it
+  # stalls. Everything above has already landed by the time it runs, so
+  # a stuck OTP prompt doesn't also strand the GitHub release or the tag.
+  Rake::Task["release:rubygem_push"].invoke
 end
