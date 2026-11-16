@@ -94,9 +94,21 @@ module AgentsControl
       # and in a restricted environment it misses processes that ps sees fine.
       def available? = probe.running?("iTerm2")
 
+      # A failed scan and a genuinely empty iTerm2 look identical to the
+      # caller — both are "no sessions" — so a transient AppleEvent
+      # hiccup silently passed for "no tabs are open" with nothing to
+      # show for it: Router then told a still-open tab it wasn't
+      # waiting anymore, and /tabs claimed the chat was empty, both
+      # cleared by simply asking again a moment later. One retry covers
+      # that same moment instead of making the person do it by hand;
+      # a log line covers it when the retry doesn't help either.
       def sessions
         result = osascript(LIST)
-        return [] unless result.success?
+        result = osascript(LIST) unless result.success?
+        unless result.success?
+          log("scan failed: #{result.stderr.to_s.strip[0, 200]}")
+          return []
+        end
 
         parse_records(result.stdout, FIELDS).map do |record|
           Session.new(

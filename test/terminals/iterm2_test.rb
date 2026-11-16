@@ -87,6 +87,25 @@ module AgentsControl
         assert_empty ITerm2.new(executor: FakeExecutor.new).sessions
       end
 
+      def test_empty_list_when_applescript_fails_twice_is_logged
+        logger = StringIO.new
+
+        ITerm2.new(executor: FakeExecutor.new, logger: logger).sessions
+
+        assert_includes logger.string, "scan failed"
+      end
+
+      # A transient AppleEvent hiccup must not read the same as iTerm2
+      # genuinely having no tabs open — see the comment on #sessions.
+      def test_retries_once_before_giving_up
+        executor = FakeExecutor.new("osascript" => [nil, Fixtures::ITERM])
+
+        sessions = ITerm2.new(executor: executor).sessions
+
+        assert_equal 2, executor.calls.size
+        assert_equal 4, sessions.size
+      end
+
       # The script goes over stdin, values via argv. Otherwise a session
       # identifier or an arbitrary user command becomes an AppleScript injection.
       def test_values_are_passed_as_arguments_not_interpolated_into_script

@@ -16,9 +16,10 @@ module AgentsControl
     # Every method must be safe when the backend is unavailable: return an
     # empty result or false, never raise out to the caller or hang it.
     class Base
-      def initialize(executor: Executor.new, probe: nil)
+      def initialize(executor: Executor.new, probe: nil, logger: nil)
         @executor = executor
         @probe = probe
+        @logger = logger
       end
 
       # The backend's symbolic name — ends up in Session#backend.
@@ -45,6 +46,12 @@ module AgentsControl
       private
 
       attr_reader :executor
+
+      def log(message)
+        @logger&.puts("[#{name}] #{message}")
+      rescue StandardError
+        nil
+      end
 
       # The registry hands over its own probe, so the process tree is
       # read once per pass instead of separately by each backend.

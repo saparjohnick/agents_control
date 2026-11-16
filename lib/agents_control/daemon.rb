@@ -158,12 +158,12 @@ module AgentsControl
 
     def channel
       @channel ||= Channels::Telegram::Channel.new(api: api, store: @store, config: @config,
-                                                    registry: Registry.new)
+                                                    registry: Registry.new(logger: @logger))
     end
 
     def start_screen_watcher
       @screen_watcher = ScreenWatcher.new(
-        registry: Registry.new, config: @config, store: @store, api: api, logger: @logger
+        registry: Registry.new(logger: @logger), config: @config, store: @store, api: api, logger: @logger
       ).start
     end
 
@@ -173,7 +173,7 @@ module AgentsControl
     # (~0.9s) at that frequency costs less this way.
     def start_rate_limit_watcher
       @rate_limit_watcher = RateLimitWatcher.new(
-        registry: Registry.new, config: @config, store: @store, api: api,
+        registry: Registry.new(logger: @logger), config: @config, store: @store, api: api,
         interval: @config.get("terminal.rate_limit_poll_interval", 60), logger: @logger
       ).start
     end
@@ -307,8 +307,8 @@ module AgentsControl
       # (and the process tree) on its own, so neither ever shares —
       # or races — the other's cache. See Router#registry.
       router = Channels::Telegram::Router.new(
-        api: api, registry: Registry.new, attachment_registry: Registry.new, store: @store,
-        config: @config, pending: pending, logger: @logger
+        api: api, registry: Registry.new(logger: @logger), attachment_registry: Registry.new(logger: @logger),
+        store: @store, config: @config, pending: pending, logger: @logger
       )
 
       router.announce(@config.get("telegram.allowed_chat_ids", []))

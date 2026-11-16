@@ -14,8 +14,9 @@ module AgentsControl
   # sessions aren't a rare edge case, they're often the majority of active
   # sessions.
   class Registry
-    def initialize(backends: nil, probe: nil, executor: Executor.new)
+    def initialize(backends: nil, probe: nil, executor: Executor.new, logger: nil)
       @executor = executor
+      @logger = logger
       @backends = backends || default_backends
       @probe = probe || ProcessProbe.new(executor: executor)
     end
@@ -49,14 +50,14 @@ module AgentsControl
 
     private
 
-    attr_reader :backends, :probe, :executor
+    attr_reader :backends, :probe, :executor, :logger
 
     # The probe is shared: the process tree is read once per registry pass,
     # not separately by each backend.
     def default_backends
       [
-        Terminals::ITerm2.new(executor: executor, probe: probe),
-        Terminals::Tmux.new(executor: executor, probe: probe)
+        Terminals::ITerm2.new(executor: executor, probe: probe, logger: logger),
+        Terminals::Tmux.new(executor: executor, probe: probe, logger: logger)
       ]
     end
 
@@ -67,9 +68,10 @@ module AgentsControl
     def terminal_sessions
       available_backends.flat_map do |backend|
         backend.sessions
-      rescue StandardError
+      rescue StandardError => e
         # One backend failing must not take down the whole list: without
         # iTerm2 we can still show tmux panes.
+        logger&.puts("[registry] #{backend.name} raised: #{e.class}: #{e.message}")
         []
       end
     end
