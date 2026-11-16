@@ -237,6 +237,21 @@ module AgentsControl
           assert_nil @store.get("last:424242")
         end
 
+        # The actual shape of a real incident: a second, unrelated
+        # session (re)started while the chat was mid-conversation with
+        # a different one, and a reply-less message that followed went
+        # to the wrong agent with no error at all. Starting carries no
+        # signal that the person wants to talk to it right now — only
+        # an empty slot is fair game.
+        def test_session_start_does_not_steal_last_from_an_active_conversation
+          @store.put({ "session_id" => "S1", "cwd" => Fixtures::CWD, "label" => "S1" }, key: "last:424242")
+          channel = channel_with_registry(FakeRegistry.new([agent_session("S2")]))
+
+          channel.remember_session(started_event)
+
+          assert_equal "S1", @store.get("last:424242")["session_id"]
+        end
+
         # ── AskUserQuestion ──────────────────────────────────────────────
         #
         # Not a request for tool access, so "Allow"/"Deny" don't apply —

@@ -173,12 +173,21 @@ module AgentsControl
         end
 
         # Makes a freshly started session the target for Router's
-        # reply-less messages, with no notification needed to set it.
+        # reply-less messages, with no notification needed to set it —
+        # but only an empty slot: starting carries no signal that the
+        # person wants to talk to it right now, unlike a notification or
+        # a reply, which at least follow something that happened. Without
+        # this check, a session starting anywhere — another tab, another
+        # project, even a background restart — silently stole the "last"
+        # slot for every chat out from under a conversation already in
+        # progress, and the next reply-less message went to it instead.
         def remember_as_last(event, session)
           target = { "session_id" => session.id, "question_id" => nil, "cwd" => event.cwd,
                      "label" => event.label, "from_agent" => true }
 
-          chats.each { |chat_id| @store.put(target, ttl: REPLY_TARGET_TTL, key: "last:#{chat_id}") }
+          chats.each do |chat_id|
+            @store.put(target, ttl: REPLY_TARGET_TTL, key: "last:#{chat_id}") unless @store.get("last:#{chat_id}")
+          end
         end
 
         def mapped_session_id(event) = @store.get(session_map_key(event.session_id))
