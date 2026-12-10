@@ -126,8 +126,13 @@ module AgentsControl
 
     # macOS prints `ttys017`, but elsewhere the same tty is called
     # `/dev/ttys017` or `s017` — normalize to one form.
+    #
+    # A process with no controlling terminal prints as `??` on macOS's
+    # BSD ps, but as a single `?` on Linux's GNU ps — both collapse
+    # onto the same NO_TTY here, or a VS Code session on Linux would
+    # register as sitting in a terminal tab literally named "?".
     def normalize(tty)
-      return NO_TTY if tty.nil? || tty.empty?
+      return NO_TTY if tty.nil? || tty.empty? || tty == "?"
 
       tty.sub(%r{\A/dev/}, "")
     end

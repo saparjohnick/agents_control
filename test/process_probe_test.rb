@@ -53,6 +53,14 @@ module AgentsControl
       assert_equal :claude_code, probe.agent_in("ttys010").agent
     end
 
+    # GNU ps (Linux) prints a single "?" here where BSD ps (macOS)
+    # prints "??" — both mean the same thing, no controlling terminal.
+    def test_treats_linux_style_single_question_mark_tty_as_no_tty_too
+      probe = probe_for("?          812 S    /some/long/path/to/claude\n")
+
+      assert_equal 1, probe.terminalless_agents.size
+    end
+
     def test_desktop_app_is_not_an_agent
       probe = probe_for("??         812 S    /Applications/Claude.app/Contents/MacOS/Claude\n")
 
