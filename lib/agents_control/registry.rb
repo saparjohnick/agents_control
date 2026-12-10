@@ -19,13 +19,25 @@ module AgentsControl
       @logger = logger
       @backends = backends || default_backends
       @probe = probe || ProcessProbe.new(executor: executor)
+      @mutex = Mutex.new
     end
 
     # Every session: terminal tabs plus terminalless agents.
+    #
+    # Hooks::Server spawns a new thread per incoming event, and every
+    # one of them shares this same Registry through Channel —
+    # unlike Router's two, deliberately separate instances, there's no
+    # fixed number of threads to hand out separate copies to here.
+    # Without the mutex, two hooks landing close together (ordinary
+    # when several same-cwd tabs are open) could both see @sessions
+    # nil and both start scanning at once, racing on this same
+    # ProcessProbe's @processes/@by_tty underneath.
     def sessions
-      @sessions ||= begin
-        probe.refresh
-        enrich(terminal_sessions) + terminalless_sessions
+      @mutex.synchronize do
+        @sessions ||= begin
+          probe.refresh
+          enrich(terminal_sessions) + terminalless_sessions
+        end
       end
     end
 
@@ -42,7 +54,7 @@ module AgentsControl
 
     # Drop the cache — the registry is rebuilt on demand, not held in memory.
     def refresh
-      @sessions = nil
+      @mutex.synchronize { @sessions = nil }
       self
     end
 

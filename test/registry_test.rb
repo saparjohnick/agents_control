@@ -80,6 +80,25 @@ module AgentsControl
       assert_operator @executor.calls.size, :>, calls
     end
 
+    # Two hook events landing close together is the ordinary case with
+    # several same-cwd tabs open, not a corner case — each gets its own
+    # thread, and they all share this one Registry. Without
+    # serializing, both could see @sessions nil at once and both start
+    # scanning, racing on the same ProcessProbe underneath.
+    def test_concurrent_calls_do_not_each_trigger_their_own_scan
+      slow_osascript = lambda do |argv|
+        match = argv.any? { |arg| arg.to_s.include?("osascript") }
+        sleep(0.05) if match
+        match
+      end
+      executor = FakeExecutor.new(slow_osascript => Fixtures::ITERM, "-o" => Fixtures::PS, "-Fn" => Fixtures::LSOF)
+      registry = Registry.new(backends: [Terminals::ITerm2.new(executor: executor)], executor: executor)
+
+      Array.new(5) { Thread.new { registry.sessions } }.each(&:join)
+
+      assert_equal 1, executor.calls.count { |call| call[:argv].any? { |arg| arg.to_s.include?("osascript") } }
+    end
+
     private
 
     def iterm2 = Terminals::ITerm2.new(executor: @executor)
