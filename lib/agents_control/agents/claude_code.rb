@@ -31,7 +31,7 @@ module AgentsControl
 
         def binaries = %w[claude]
 
-        # Our own Stop entry, found by the marker rather than by
+        # Our own Stop entry, found by url shape rather than by
         # position. merge_hook appends ours last, so index 0 is someone
         # else's the moment the user has a Stop hook of their own —
         # which is common, and which made the startup self-check probe a
@@ -41,9 +41,26 @@ module AgentsControl
 
           groups = JSON.parse(File.read(path, encoding: "UTF-8")).dig("hooks", "Stop")
           Array(groups).flat_map { |group| Array(group["hooks"]) }
-                       .find { |hook| hook["_agents_control"] }
+                       .find { |hook| ours_hook?(hook) }
         rescue JSON::ParserError
           nil
+        end
+
+        # The "_agents_control" marker alone isn't enough: Claude Code's
+        # own settings writer round-trips this file for reasons that
+        # have nothing to do with hooks at all (switching models,
+        # toggling a plugin, anything), and keeps only the fields its
+        # own hook schema recognizes — a hook object's custom extra key
+        # doesn't survive that trip. Once it was gone, the next
+        # install! no longer recognized its own past entries as ours,
+        # so instead of replacing them it appended a fresh duplicate
+        # group on top — sixteen generations of it, found sitting in
+        # one real settings.json. The url's shape — loopback, one of
+        # our own event names as the path — is checked too, since it's
+        # a field no hook schema can drop.
+        def ours_hook?(hook)
+          hook["_agents_control"] ||
+            hook["url"].to_s.match?(%r{\Ahttp://127\.0\.0\.1:\d+/(?:#{EVENTS.join('|')})\z})
         end
 
         def handles?(payload)
@@ -218,11 +235,11 @@ module AgentsControl
       end
 
       def ours?(group)
-        Array(group["hooks"]).any? { |hook| hook["_agents_control"] }
+        Array(group["hooks"]).any? { |hook| self.class.ours_hook?(hook) }
       end
 
       def without_ours(group)
-        remaining = Array(group["hooks"]).reject { |hook| hook["_agents_control"] }
+        remaining = Array(group["hooks"]).reject { |hook| self.class.ours_hook?(hook) }
 
         remaining.empty? ? nil : group.merge("hooks" => remaining)
       end

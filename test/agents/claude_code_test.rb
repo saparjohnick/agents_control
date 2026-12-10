@@ -199,6 +199,26 @@ module AgentsControl
         assert_equal 1, groups.size
       end
 
+      # The real shape of the incident this guards: Claude Code's own
+      # settings writer round-trips this file for reasons that have
+      # nothing to do with hooks (switching models, toggling a plugin,
+      # anything) and keeps only the fields its own hook schema
+      # recognizes — the "_agents_control" marker doesn't survive
+      # that. Found as sixteen accumulated duplicate groups in one real
+      # settings.json, because every install! after the first one no
+      # longer recognized its own past entry.
+      def test_repeated_install_collapses_even_once_the_marker_is_stripped
+        @agent.install!("http://127.0.0.1:47653")
+        settings = JSON.parse(File.read(@settings))
+        settings["hooks"]["Stop"][0]["hooks"][0].delete("_agents_control")
+        File.write(@settings, JSON.generate(settings))
+
+        @agent.install!("http://127.0.0.1:47653")
+
+        groups = JSON.parse(File.read(@settings))["hooks"]["Stop"]
+        assert_equal 1, groups.size
+      end
+
       def test_install_carries_the_shared_secret
         @agent.install!("http://127.0.0.1:47653", secret: "s3cret")
 
@@ -279,6 +299,23 @@ module AgentsControl
         assert @agent.installed?
       ensure
         Encoding.default_external = previous
+      end
+
+      # The marker is a nice-to-have, not the only signal: a url shaped
+      # like ours (loopback, one of our own event names as the path)
+      # is recognized on its own, since it's a field no hook schema
+      # can silently drop the way it can an unrecognized extra key.
+      def test_own_hook_is_found_by_url_shape_even_without_the_marker
+        path = File.join(@dir, "settings.json")
+        File.write(path, JSON.generate({
+          "hooks" => { "Stop" => [
+            { "hooks" => [{ "type" => "http", "url" => "http://127.0.0.1:47653/Stop" }] }
+          ] }
+        }))
+
+        hook = Agents::ClaudeCode.own_hook(path)
+
+        assert_equal "http://127.0.0.1:47653/Stop", hook["url"]
       end
 
       def test_no_hook_of_ours_is_no_hook
