@@ -19,7 +19,8 @@ module AgentsControl
     # extension's directory.
     AGENT_BINARIES = {
       "claude" => :claude_code,
-      "codex" => :codex
+      "codex" => :codex,
+      "agy" => :antigravity
     }.freeze
 
     Process = Struct.new(:tty, :pid, :stat, :command, keyword_init: true) do

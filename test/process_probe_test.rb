@@ -21,6 +21,12 @@ module AgentsControl
       assert_equal 6221, agent.pid
     end
 
+    def test_finds_antigravity_cli_by_its_agy_binary_name
+      probe = probe_for("ttys028  5120 S+   agy\n")
+
+      assert_equal :antigravity, probe.agent_in("ttys028").agent
+    end
+
     # The main case the probe exists for: tab ttys002 has an agent icon
     # in its title, but no agent process actually lives there.
     def test_ignores_tabs_whose_title_lies
