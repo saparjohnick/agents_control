@@ -107,7 +107,7 @@ module AgentsControl
 
     def port = @config.get("hooks.port", DEFAULT_PORT)
 
-    def agents = @agents ||= [Agents::ClaudeCode.new]
+    def agents = @agents ||= [Agents::ClaudeCode.new, Agents::Antigravity.new]
 
     def installed_agents = agents.select(&:installed?)
 

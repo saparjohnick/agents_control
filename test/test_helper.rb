@@ -17,7 +17,9 @@ SANDBOX = Dir.mktmpdir("agents_control_test")
 ENV["XDG_CONFIG_HOME"] = File.join(SANDBOX, "config")
 ENV["XDG_STATE_HOME"] = File.join(SANDBOX, "state")
 ENV["CLAUDE_CONFIG_DIR"] = File.join(SANDBOX, "claude")
-FileUtils.mkdir_p(ENV.values_at("XDG_CONFIG_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR"))
+ENV["ANTIGRAVITY_CONFIG_DIR"] = File.join(SANDBOX, "antigravity")
+FileUtils.mkdir_p(ENV.values_at("XDG_CONFIG_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR",
+                                "ANTIGRAVITY_CONFIG_DIR"))
 
 # Binaries the code looks up with Which. They are never executed —
 # FakeExecutor stands in for every call — but Which has to *resolve*
@@ -35,7 +37,7 @@ FileUtils.mkdir_p(ENV.values_at("XDG_CONFIG_HOME", "XDG_STATE_HOME", "CLAUDE_CON
 # substitution.
 STUB_BIN = File.join(SANDBOX, "bin")
 FileUtils.mkdir_p(STUB_BIN)
-%w[osascript security secret-tool claude tmux ps lsof].each do |name|
+%w[osascript security secret-tool claude agy tmux ps lsof].each do |name|
   path = File.join(STUB_BIN, name)
   File.write(path, "#!/bin/sh\nexit 0\n")
   File.chmod(0o755, path)

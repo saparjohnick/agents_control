@@ -173,6 +173,11 @@ module AgentsControl
     desc "version", "Version"
     def version = say(AgentsControl::VERSION)
 
+    desc "internal-hook-relay", "Internal hook relay", hide: true
+    def internal_hook_relay
+      Hooks::Relay.new(config: config, secrets: secrets).run
+    end
+
     private
 
     # argv array, not a shell string: no reason to trust a shell to
@@ -271,7 +276,7 @@ module AgentsControl
 
     def secrets = @secrets ||= Secrets.new
 
-    def agents = [Agents::ClaudeCode.new]
+    def agents = [Agents::ClaudeCode.new, Agents::Antigravity.new]
 
     # Connecting hooks as a separate command usually isn't necessary —
     # the daemon does it itself on start. The command exists for

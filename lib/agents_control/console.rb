@@ -314,12 +314,14 @@ module AgentsControl
     end
 
     def hooks(argument)
-      agent = Agents::ClaudeCode.new
+      agents = [Agents::ClaudeCode.new, Agents::Antigravity.new]
 
-      case argument.to_s.strip
-      when "install" then say(agent.install!(hook_url, secret: hook_secret) ? "Connected." : "Couldn't connect.")
-      when "uninstall" then say(agent.uninstall! ? "Disconnected." : "Couldn't disconnect.")
-      else say("Hooks are #{agent.installed? ? 'connected' : 'not connected'}.")
+      agents.each do |agent|
+        case argument.to_s.strip
+        when "install" then say(agent.install!(hook_url, secret: hook_secret) ? "#{agent.key}: connected." : "#{agent.key}: couldn't connect.")
+        when "uninstall" then say(agent.uninstall! ? "#{agent.key}: disconnected." : "#{agent.key}: couldn't disconnect.")
+        else say("#{agent.key}: #{agent.installed? ? 'connected' : 'not connected'}.")
+        end
       end
     end
 

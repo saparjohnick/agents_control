@@ -185,5 +185,71 @@ module AgentsControl
                        "content" => [{ "type" => "tool_use", "name" => "Read",
                                        "input" => { "file_path" => "#{CWD}/Gemfile" } }] } }
     ].map { |entry| JSON.generate(entry) }.join("\n")
+
+    # ── Antigravity CLI hook payloads & transcripts (agy 1.5.28) ────────
+
+    AGY_CONVERSATION_ID = "191c7f92-2311-4d7e-97c9-9cfd8c6c14cf"
+    AGY_TRANSCRIPT = "/Users/devbox/.gemini/antigravity-cli/brain/#{AGY_CONVERSATION_ID}/.system_generated/logs/transcript_full.jsonl"
+
+    def self.agy_hook(name, **extra)
+      {
+        "conversationId" => AGY_CONVERSATION_ID,
+        "rootConversationId" => AGY_CONVERSATION_ID,
+        "workspacePaths" => [CWD],
+        "cwd" => CWD,
+        "transcriptPath" => AGY_TRANSCRIPT,
+        "artifactDirectoryPath" => "/Users/devbox/.gemini/antigravity-cli/brain/#{AGY_CONVERSATION_ID}",
+        "modelName" => "gemini-4-neon-high",
+        "lastUserInput" => "Run the test suite.",
+        "hookEventName" => name
+      }.merge(extra)
+    end
+
+    AGY_HOOK_SESSION_START = agy_hook("SessionStart")
+
+    AGY_HOOK_PRE_TOOL_USE = agy_hook(
+      "PreToolUse",
+      "stepIdx" => 6,
+      "toolCall" => {
+        "id" => "call_3408511897066941802",
+        "name" => "run_command",
+        "args" => { "CommandLine" => "bundle exec rake test" }
+      }
+    )
+
+    AGY_HOOK_POST_TOOL_USE_ERROR = agy_hook(
+      "PostToolUse",
+      "stepIdx" => 6,
+      "error" => "exit status 1",
+      "toolCall" => {
+        "id" => "call_3408511897066941802",
+        "name" => "run_command",
+        "args" => { "CommandLine" => "bundle exec rake test" }
+      }
+    )
+
+    AGY_HOOK_STOP = agy_hook(
+      "Stop",
+      "executionNum" => 0,
+      "terminationReason" => "NO_TOOL_CALL",
+      "error" => "",
+      "fullyIdle" => true,
+      "continuationActive" => false
+    )
+
+    AGY_HOOK_STOP_ACTIVE = AGY_HOOK_STOP.merge("continuationActive" => true, "executionNum" => 1)
+
+    AGY_TRANSCRIPT_LINES = [
+      { "step_index" => 0, "source" => "USER_EXPLICIT", "type" => "USER_INPUT",
+        "content" => "<USER_REQUEST>\nFix the failing build.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nTime: 2026-12-10\n</ADDITIONAL_METADATA>" },
+      { "step_index" => 1, "source" => "MODEL", "type" => "PLANNER_RESPONSE",
+        "content" => "",
+        "tool_calls" => [{ "name" => "read_file", "args" => { "Path" => "#{CWD}/Gemfile" } }] },
+      { "step_index" => 2, "source" => "MODEL", "type" => "GENERIC",
+        "content" => "Showing lines 1-10" },
+      { "step_index" => 3, "source" => "MODEL", "type" => "PLANNER_RESPONSE",
+        "content" => "Should I update the lockfile too?",
+        "tool_calls" => [{ "name" => "edit_file", "args" => { "Path" => "#{CWD}/app.rb" } }] }
+    ].map { |entry| JSON.generate(entry) }.join("\n")
   end
 end

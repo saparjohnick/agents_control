@@ -86,7 +86,10 @@ module AgentsControl
       return "" unless tool_input.is_a?(Hash)
 
       value = tool_input["command"] || tool_input["file_path"] ||
-              tool_input["pattern"] || tool_input["url"]
+              tool_input["pattern"] || tool_input["url"] ||
+              tool_input["CommandLine"] || tool_input["Path"] ||
+              tool_input["TargetFile"] || tool_input["AbsolutePath"] ||
+              tool_input["Url"] || tool_input["Query"]
 
       value.to_s
     end

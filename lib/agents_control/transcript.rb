@@ -65,6 +65,22 @@ module AgentsControl
       entries.map { |entry| "#{prefix(entry[:role])} #{entry[:text]}" }.join("\n\n")
     end
 
+    # The final prose message from the assistant, used by agents whose
+    # Stop hook does not embed last_assistant_message in the payload.
+    def last_assistant_text
+      return nil unless exists?
+
+      tail.each_line.reverse_each do |line|
+        entry = JSON.parse(line)
+        text = assistant_prose(entry)
+        return text if text && !text.empty?
+      rescue JSON::ParserError
+        next
+      end
+
+      nil
+    end
+
     SINGLE_FILE_TOOLS = %w[Read Edit Write NotebookEdit].freeze
 
     # The N most recently touched files, most recent first and deduplicated.
@@ -135,6 +151,17 @@ module AgentsControl
 
       path = block.dig("input", "file_path")
       path unless path.to_s.empty?
+    end
+
+    def assistant_prose(entry)
+      return entry["content"].to_s.strip if entry["type"] == "PLANNER_RESPONSE"
+      return nil unless entry["type"] == "assistant"
+
+      content = entry.dig("message", "content")
+      return content.strip if content.is_a?(String)
+      return nil unless content.is_a?(Array)
+
+      content.filter_map { |b| b["text"] if b["type"] == "text" }.join("\n").strip
     end
 
     def prefix(role)

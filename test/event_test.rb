@@ -10,6 +10,16 @@ module AgentsControl
       assert_equal "Bash: rm -rf build/", event.summary
     end
 
+    def test_permission_summary_recognises_antigravity_pascal_case_fields
+      cmd = Event.new(kind: :needs_permission, agent: :antigravity, session_id: "s1",
+                      tool_name: "run_command", tool_input: { "CommandLine" => "rake test" })
+      file = Event.new(kind: :needs_permission, agent: :antigravity, session_id: "s1",
+                       tool_name: "edit_file", tool_input: { "Path" => "/tmp/app.rb" })
+
+      assert_equal "run_command: rake test", cmd.summary
+      assert_equal "edit_file: /tmp/app.rb", file.summary
+    end
+
     # AskUserQuestion is a question with options, not a request for
     # access to a tool: the tool name won't tell a human anything, what
     # matters is the question itself and its options.
