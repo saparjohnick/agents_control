@@ -67,6 +67,69 @@ just a lint warning.
   fixed — but it means hooks here get treated as a best-effort
   enhancement, never the only path to a working feature.
 
+## Co-existence with Claude Code, Codex, and plain terminal sessions
+
+Nothing about adding Antigravity is exclusive with any other agent or
+with a bare shell — worth stating plainly, because it's already
+guaranteed by the existing architecture, not something this
+integration needs to build:
+
+- `Registry#sessions` always returns every session from every
+  backend — iTerm2 tabs and tmux panes alike — regardless of what's
+  running in each one; `Registry#agents` is just the subset where
+  `session.agent?` is true (`registry.rb:35-46`). A Claude Code tab, a
+  Codex tab, a bare shell, and (once Phase 1 lands) an Antigravity tab
+  all sit side by side in the same list today, with zero extra code.
+- `ProcessProbe::AGENT_BINARIES` is already a dict, not a single
+  value — `{"claude" => :claude_code, "codex" => :codex}`
+  (`process_probe.rb:19-22`). Adding `"agy" => :antigravity` is one
+  more entry in that same dict, not a switch to a different mode.
+- `Daemon#agents` is an array (`@agents ||= [Agents::ClaudeCode.new]`,
+  `daemon.rb:110`), and `Dispatcher` picks the right one per incoming
+  hook payload via `handles?`. Adding `Agents::Antigravity.new` to
+  that array (Phase 2) means Claude Code hooks and Antigravity hooks
+  arrive on the very same `Hooks::Server`, same port, routed by
+  payload shape (camelCase `hookEventName` vs snake_case
+  `hook_event_name`) — not by any "which agent is active right now"
+  global state, because there isn't one.
+- Codex already has no hooks adapter at all, by deliberate choice
+  (AGENTS.md's "Integration principle"), and still coexists today —
+  terminal-controlled only, same tier as a plain shell tab. Phase 1
+  puts Antigravity at exactly that same tier before Phase 2 exists.
+
+So: Claude Code in one tab, Codex in another, a bare shell in a third,
+Antigravity in a fourth, all at once, in the same Telegram chat —
+already works once Antigravity is recognized, no coordination code
+needed beyond what's already in this spec's two phases.
+
+## tmux across windows and terminals
+
+`Terminals::Tmux#sessions` runs `tmux list-panes -a`
+(`terminals/tmux.rb:39`) — `-a` lists every pane, in every window, of
+every session, on the tmux **server**, not just whatever's attached
+to the terminal window currently in focus. That already covers a tmux
+session split across several windows, multiple tmux sessions, and a
+pane attached inside one iTerm2 window while another pane from the
+same server sits attached elsewhere (or detached entirely) — no new
+code, it's a property of the one `list-panes -a` call already made on
+every scan.
+
+Two real edges, worth naming rather than silently assuming either way:
+
+- **A second tmux server on a custom socket** (`tmux -L somename`)
+  is invisible to a bare `list-panes -a`, which only talks to the
+  default socket. Only matters if a non-default `-L`/`-S` is actually
+  part of the workflow — if every tmux session here uses the default
+  server, there's nothing to do.
+- **tmux reached over SSH, running on a different machine**, is out
+  of scope by the governing principle itself, not an oversight:
+  agents_control only ever controls terminals on the machine the
+  daemon runs on. A session that's `ssh`'d elsewhere and runs tmux
+  there is a tmux server this daemon has no socket path to — the fix,
+  if it's ever needed, is a second agents_control daemon running on
+  that remote machine, not reaching across the SSH connection from
+  this one.
+
 ## Event model
 
 Antigravity's documented events (from `antigravity.google/docs/hooks`,
@@ -201,6 +264,159 @@ recognize an "ours" handler by the **`command` field's shape** (an
 absolute path to this gem's own executable with the relay subcommand),
 not a custom marker alone.
 
+## Terminal-level parity: menus, rate limits, auto-variants
+
+Three things Claude Code already gets through pure terminal control —
+no hooks involved — must work for Antigravity too, and per the
+governing principle above, **the same way**: reading the screen and
+typing into it, never a hook's structured `decision` field, even once
+Phase 2 hooks exist.
+
+1. **Buttons when the agent is waiting on the user.**
+   `ScreenWatcher` (`lib/agents_control/screen_watcher.rb`) already
+   does this — and it is *not* Claude-Code-specific where it matters:
+   `candidates` pulls from `@registry.refresh.agents`, i.e.
+   `Registry#agents` (`sessions.select(&:agent?)`), which is agent-
+   agnostic by construction. The only Claude-Code-specific part is the
+   two regexes that recognize *how Claude Code draws* a menu on
+   screen (`CURSOR_OPTION` / `OPTION`, keyed to its `❯ 1. … / 2. …`
+   style).
+   **This almost certainly needs a different detector, not just a
+   different regex.** Research against `antigravity.google/docs/
+   permissions.md` and `/docs/cli/reference` turned up no numbered-
+   list prompts at all — Antigravity's interactive moments are
+   keybinding cards: `y`/`n` to allow/reject a tool or command,
+   Ctrl+R to open the Artifact Review panel (Shift+A approves
+   everything in it), Ctrl+K to approve a waiting subagent, Alt+J to
+   jump to one. None of these are "pick 1 of N options drawn as a
+   list" the way Claude Code's folder-trust or model-switch menus
+   are — they're a single yes/no-shaped decision, or a jump-to-it
+   shortcut. So the Antigravity detector's job isn't `parse_menu`
+   with a different regex; it's: notice the *card itself* is on
+   screen (its own literal marker text — capture this from a live
+   session), and reply with the matching **keystroke**, not a typed
+   line. The two Telegram buttons for this case are just "✅ allow" /
+   "❌ reject" mapped to `y`/`n`, same spirit as `ScreenWatcher`'s
+   buttons but a different `backend.send_text` payload under the
+   hood. **Verify by hand**: trigger a real Ask-tier prompt in a live
+   `agy` session (e.g. a command outside the sandbox under Request
+   Review) and capture the literal screen text and the keys that
+   dismiss it, before writing any detection regex.
+
+2. **Rate-limit auto-resume, including weekly windows.**
+   `RateLimitWatcher` (`lib/agents_control/rate_limit_watcher.rb`) is
+   the same story: `candidates` is the same agent-agnostic
+   `registry.agents`, and it already distinguishes a bare
+   session-length reset ("resets 3pm") from a weekly one ("resets
+   Oct 9, 10am") via `HAS_DATE`. What's unverified is only whether
+   Antigravity's own limit message matches `PATTERN`
+   (`/\blimit\b.{0,60}?\bresets?\b.../i`) — the two official pages
+   fetched for this spec say nothing about quota-message wording at
+   all, so there's no shortcut here: capture the literal text of both
+   a 5-hour and a weekly Antigravity limit message from a live
+   session before assuming either does or doesn't match; adjust
+   `PATTERN` (or add an Antigravity-specific one) based on what's
+   actually seen, not on the Claude Code wording above. Forum reports
+   (not official docs — treat as a hint, not a spec) describe the
+   5-hour allowance and the weekly pool as coupled: the 5-hour quota
+   only keeps refreshing while the weekly pool isn't exhausted, so a
+   "resets in 5 hours" message can later turn into a multi-day one —
+   `RateLimitWatcher#check`'s existing behavior of overwriting a
+   stored `spec` whenever the detected text changes already handles
+   that case correctly (`saved["spec"] != spec` re-triggers
+   `remember`), so no new logic should be needed there, only the
+   pattern/wording check above.
+   A second signal worth building in alongside the reactive one:
+   `/usage` (or the `usageIndicators: "reset"` status-line option,
+   which shows "time until the active model's quota resets" and a
+   quota percentage continuously) can be read proactively — typed
+   into the pane and the response screen-scraped, same terminal
+   control as everything else — rather than only reacting after a
+   limit message appears. Worth prototyping once the exact `/usage`
+   output format is captured from a live session.
+
+3. **Auto-selecting an "Auto" variant — corrected after reading the
+   actual docs, scope narrower than first assumed.** There is no
+   evidence of a per-prompt "Auto" *choice inside a menu* anywhere in
+   `antigravity.google/docs/permissions.md` or `/docs/cli/reference`
+   — no numbered list offers it, and the `/model` picker's own
+   Orchestrator planner choices (Neon / Carbon / Argon) don't include
+   one either. "Auto" in Antigravity is a **session-wide permission
+   preset/mode**, not a per-question option: the App's permission
+   preset list is Request Review / Auto / Turbo (`"Auto"` = "Automatically
+   decide if commands run" — safe, reversible commands run without
+   asking; risky or irreversible ones still do), and the CLI's
+   equivalent is `agentMode` (`default` / `accept-edits` / `auto` /
+   `plan`, cycled with Shift+Tab) plus the separate `toolPermission`
+   setting (`request-review` / `proceed-in-sandbox` / `always-proceed`
+   / `strict`). Flipping either of those is a standing decision about
+   how much autonomy to grant the agent — not something this
+   integration should silently do on the user's behalf, any more than
+   the Claude Code adapter changes Claude Code's own permission mode
+   today. **So: don't build a "type the auto option" feature against
+   a menu that doesn't appear to exist.** What the user actually asked
+   for ("выбирать автоварианты если такие есть" — pick the auto
+   variant *if one exists*) is better served by: (a) leaving mode
+   selection to the user, who can already set `agentMode: auto` or a
+   permission preset themselves to get fewer prompts in the first
+   place, and (b) treating this as a standing question to re-check
+   once Phase 2 is being built and more of the real UI has been seen
+   firsthand — if a genuine in-menu "Auto" choice does turn up
+   somewhere these two pages didn't cover (the `/model` or
+   `/permissions` picker overlays weren't fetched), the same
+   immediate-select-and-notify idea from the original draft of this
+   section still applies; it just isn't confirmed to be needed yet.
+
+## File transfer: sending files in, offering files out
+
+Three distinct mechanisms today, with different amounts of new work:
+
+1. **Telegram → agent (free, Phase 1).** `Router#deliver_file`
+   (`channels/telegram/router.rb:385`) downloads whatever Telegram
+   attachment arrived via `Inbox`, then types the resulting local
+   path into whichever session the caption/reply/album points at —
+   `with_path`/`type_into_session`, pure terminal control, nothing
+   agent-specific. The moment an Antigravity session shows up as a
+   recognized agent (Phase 1, step 2 above), sending it a photo or a
+   document from Telegram already works, unchanged.
+2. **Agent → Telegram via `/send <path>` (free, Phase 1).**
+   `Router#send_file` (`router.rb:995`) just calls
+   `@api.send_document` on whatever local path the user names — no
+   agent awareness at all. Already works for any session, Antigravity
+   included, the moment it's visible in `/tabs`.
+3. **"Recent files" auto-offer (Phase 2, hooks-only — don't port the
+   fallback path).** `Router#offer_recent_files` (`router.rb:978`)
+   is the one piece with real agent-specific plumbing: it reads
+   `Transcript.for_cwd(session.cwd, root: transcript_root)`
+   (`lib/agents_control/transcript.rb`) to find which files the agent
+   recently touched (by scanning `Read`/`Edit`/`Write`/`NotebookEdit`
+   tool-use blocks) and offers them as download buttons. `Transcript`
+   itself documents the *primary* source as "the JSONL file whose
+   path the agent sends with every hook" — `for_cwd`'s directory-slug
+   reconstruction (`~/.claude/projects/<cwd-with-/-and-_-replaced-by-
+   -->`) is explicitly a **fallback** "for a tab the hooks never sent
+   anything about," used only when no hook has told it the real path
+   yet.
+   For Antigravity, build only the hook-fed path, skip the fallback:
+   the hook payload already carries `transcriptPath` (and
+   `artifactDirectoryPath`) directly (see "Event model" above) — cache
+   it per `conversationId` as hook events arrive, same as Claude
+   Code's handler does implicitly by having the path handed to it
+   every time. Reconstructing Antigravity's own project-directory
+   naming convention independently (the way `for_cwd`'s fallback does
+   for Claude Code) means guessing at an undocumented on-disk layout
+   that Google hasn't published — exactly the kind of thing the
+   governing principle above rules out, for a vendor that's already
+   named as the one that polices this. Skip it; a session with no
+   hook data yet simply has no "recent files" button, same as it
+   would for Claude Code before its first hook fires.
+   Also unverified and worth capturing from a live session before
+   writing the parser: Antigravity's transcript JSON schema (is it
+   JSONL like Claude Code's? same `message.content` block shape?) and
+   its own tool names for file-touching operations — `Read`/`Edit`/
+   `Write`/`NotebookEdit` are Claude Code's names, not necessarily
+   Antigravity's.
+
 ## Rollout order
 
 **Phase 1 — ships now, zero new risk.**
@@ -216,12 +432,24 @@ not a custom marker alone.
 3. Add a test to `test/process_probe_test.rb` the same way
    `test_finds_agent_in_tab_where_it_actually_runs` does for Claude
    Code, using a fixture `ps` line with `agy` as the command.
+4. Capture real screen text from a live `agy` session for an Ask-tier
+   prompt card and, separately, a rate-limit message (both the
+   5-hour and the weekly wording) — see "Terminal-level parity"
+   above. Build the card detector + keystroke reply for (1), and
+   check the limit text against `RateLimitWatcher`'s `PATTERN` for
+   (2), extending it if Antigravity's wording differs from Claude
+   Code's.
+5. No extra work needed for file transfer — sending a file in via
+   Telegram and `/send`-ing one out both already work the moment
+   step 2 lands (see "File transfer" above, items 1–2). The "recent
+   files" auto-offer is Phase 2 only (item 3 there).
 
-That's the whole phase: it alone makes Antigravity CLI sessions show
-up in `/tabs`, typeable and readable through Telegram — matching the
-Codex tier described in the README's status line ("visible and
-controllable through the terminal, but without the question relay").
-No hooks, no vendor-specific risk, nothing to get wrong.
+Step 2 alone (recognizing the process) already makes Antigravity CLI
+sessions show up in `/tabs`, typeable and readable through Telegram,
+including sending and receiving files by hand. Step 4 brings it to
+parity with Claude Code on waiting-for-a-decision prompts and rate
+limits too — all of it through reading the screen and typing into it,
+no hooks, no vendor-specific risk, nothing to get wrong.
 
 **Phase 2 — experimental, validate by hand first.**
 
@@ -251,3 +479,8 @@ No hooks, no vendor-specific risk, nothing to get wrong.
 5. Every behavior change still needs a test, per AGENTS.md — mirror
    `claude_code_test.rb`'s structure (event parsing, install/uninstall/
    dedup, response shaping) for the new adapter and relay.
+6. "Recent files" auto-offer: cache each session's `transcriptPath`/
+   `artifactDirectoryPath` as hook events arrive, and feed it to a
+   `Router#offer_recent_files`-equivalent — hook-fed path only, no
+   independent directory-slug reconstruction; see "File transfer"
+   above for why.
