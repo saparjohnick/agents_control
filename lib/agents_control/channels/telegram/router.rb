@@ -236,9 +236,15 @@ module AgentsControl
         # Exact match first (learned_session_id picks up a mapping even
         # if it was learned after this target was stored), then cwd as a
         # fallback for a closed tab, preferring an agent match if one exists.
+        # A tab's own id outlives the agent running in it: the pane
+        # stays open, at a plain shell, long after `claude` exits. An
+        # exact match alone can't tell the two apart — only `agents_only`
+        # below does, via tabs_for — so a message that came from an
+        # agent needs the same check here, or it gets typed into
+        # whatever shell is now sitting in that same tab as a command.
         def resolve_session(chat_id, target)
           exact = registry.refresh.find(learned_session_id(target))
-          return exact if exact && !exact.terminalless?
+          return exact if exact && !exact.terminalless? && (!target["from_agent"] || exact.agent?)
 
           matching = tabs_for(target["cwd"], agents_only: target["from_agent"])
           return matching.first if matching.size == 1
