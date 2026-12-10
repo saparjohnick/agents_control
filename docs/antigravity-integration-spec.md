@@ -59,13 +59,11 @@ just a lint warning.
 - There is **no "http"/webhook hook type** — only `"command"` (a local
   subprocess), same constraint Gemini CLI had. A relay process is
   required; see "Shim design" below.
-- **Unconfirmed but real risk**: a Google forum thread
-  ([discuss.ai.google.dev/t/.../178288](https://discuss.ai.google.dev/t/stop-and-posttooluse-hooks-in-agents-hooks-json-never-fire-antigravity-ide-1-107-0-windows/178288))
-  reports Stop and PostToolUse hooks never firing at all on Antigravity
-  IDE 1.107.0, Windows, as of August 2026, with no resolution visible
-  in the thread. That's the IDE, not the CLI, and it may already be
-  fixed — but it means hooks here get treated as a best-effort
-  enhancement, never the only path to a working feature.
+- **Verified live on `agy 1.5.28` (2026-12-10):** `SessionStart`,
+  `PreToolUse`, `PostToolUse`, and `Stop` all fired reliably in CLI
+  sessions. The Windows IDE forum report does not affect `agy` CLI
+  1.5.28. Still treat hooks as an additive enhancement over terminal
+  control per the governing principle.
 
 ## Co-existence with Claude Code, Codex, and plain terminal sessions
 
@@ -173,21 +171,29 @@ Command I/O, confirmed from the docs:
   in the JSON body is the only identifier, unlike Claude Code which
   also offers env vars as a fallback.
 - **Output**: JSON on stdout.
-  - `PreToolUse`: `decision` (required: `allow` / `auto_approve` /
-    `deny` / `ask` / `force_ask` / `deny_unless_prior_grant`), plus
-    `reason`, `overwrite`, `permissionOverrides`.
+  - **Verified `PreToolUse` semantics (critical):** Returning `{}`
+    (omitting `"decision"`, even with exit 0) **DENIES** the tool call
+    (`tool call denied by pre-tool hook:`). Returning
+    `{"decision":"allow"}` means "hook does not object; defer to
+    Antigravity's own permission engine" (safe tools run, Ask-tier tools
+    still prompt in terminal). Returning `{"decision":"auto_approve"}`
+    bypasses Antigravity's prompt and approves execution (verified on
+    `write_file` outside workspace). Returning `{"decision":"deny",
+    "reason":"..."}` blocks the tool call. Tool names are lowercase
+    snake_case (`read_file`, `write_file`, `edit_file`, `run_command`,
+    `exit_plan_mode`) with PascalCase arg keys (`Path`, `CommandLine`,
+    `Content`, `Target`, `Replacement`).
   - `PostToolUse`: `{}`.
   - `SessionStart`/`PreInvocation`/`PostInvocation`: `injectSteps`
-    (accepts `systemMessage`, `userMessage`, `errorMessage` — whether
-    `userMessage` actually becomes a real user turn is **ambiguous in
-    the docs**; verify empirically before relying on it).
-  - `Stop`: `decision` (`"continue"` re-enters the loop; anything else
-    allows the stop) plus `reason` — **the docs say `reason` is
-    injected as a system message, not a user turn.** This differs
-    from Claude Code's Stop, where the blocked reason is replayed as
-    if the user typed it. Treat this as unverified until tested: a
-    Telegram reply relayed this way may carry less weight with the
-    model than it does today with Claude Code.
+    (verified live: `{"injectSteps":[{"userMessage":"..."}]}` lands as
+    a real `USER_INPUT` turn — `lastUserInput` updates to it and the
+    model executes it).
+  - `Stop`: `decision` (`"continue"` re-enters the loop — Antigravity
+    injects `<SYSTEM_MESSAGE>\nStop hook blocked termination: <reason>\n</SYSTEM_MESSAGE>`
+    and fires `Stop` again with `continuationActive: true`; `"allow"` or
+    any other value allows the stop) plus `reason`. Verified live: `Stop`
+    payload does **not** include `lastAssistantMessage`; the assistant's
+    last message must be read from `transcriptPath`.
   - **Exit codes are undocumented.** Don't depend on them — always
     print valid JSON to stdout and exit 0, mirroring how the shim
     should behave defensively regardless of what Antigravity actually
@@ -208,8 +214,8 @@ Command I/O, confirmed from the docs:
 |---|---|---|---|
 | `SessionStart` | `:started` | `SessionStart` | Direct. |
 | `SessionEnd` | `:ended` | *(none)* | No equivalent event exists. Leave unimplemented rather than inventing one. |
-| `PermissionRequest` | `:needs_permission` | `PreToolUse` (matcher `"*"`) | Antigravity's `decision` has more values than we need; emit only `allow`/`deny` for v1. |
-| `Stop` | `:needs_input` / `:finished` | `Stop` | Split by `fullyIdle` (needs verification) instead of a `stop_hook_active`-style flag; response semantics differ — see above. |
+| `PermissionRequest` | `:needs_permission` | `PreToolUse` (matcher `"*"`) | Map `Reply.allow` → `auto_approve`, `Reply.deny`/`Reply.none` → `deny`, and fail-open/`present` → `allow` (defer to Antigravity). Never emit `{}` for `PreToolUse`. |
+| `Stop` | `:needs_input` / `:error` | `Stop` | Check `continuationActive` and `terminationReason == "USER_CANCELED"`, map `error`/`ERROR` → `:error`, skip `fullyIdle == false`, read `last_assistant_text` from `transcriptPath`. |
 | `Notification` | `:finished` / `:progress` | *(none)* | No documented equivalent. `PostInvocation` is the closest per-call signal but fires on every model call, not on "agent idle" specifically — likely too noisy to map 1:1. |
 | `StopFailure` | `:error` | `Stop`'s/`PostToolUse`'s `error` field | Not a separate event — check for a non-empty `error` field on the payload instead. |
 
@@ -281,59 +287,35 @@ Phase 2 hooks exist.
    two regexes that recognize *how Claude Code draws* a menu on
    screen (`CURSOR_OPTION` / `OPTION`, keyed to its `❯ 1. … / 2. …`
    style).
-   **This almost certainly needs a different detector, not just a
-   different regex.** Research against `antigravity.google/docs/
-   permissions.md` and `/docs/cli/reference` turned up no numbered-
-   list prompts at all — Antigravity's interactive moments are
-   keybinding cards: `y`/`n` to allow/reject a tool or command,
-   Ctrl+R to open the Artifact Review panel (Shift+A approves
-   everything in it), Ctrl+K to approve a waiting subagent, Alt+J to
-   jump to one. None of these are "pick 1 of N options drawn as a
-   list" the way Claude Code's folder-trust or model-switch menus
-   are — they're a single yes/no-shaped decision, or a jump-to-it
-   shortcut. So the Antigravity detector's job isn't `parse_menu`
-   with a different regex; it's: notice the *card itself* is on
-   screen (its own literal marker text — capture this from a live
-   session), and reply with the matching **keystroke**, not a typed
-   line. The two Telegram buttons for this case are just "✅ allow" /
-   "❌ reject" mapped to `y`/`n`, same spirit as `ScreenWatcher`'s
-   buttons but a different `backend.send_text` payload under the
-   hood. **Verify by hand**: trigger a real Ask-tier prompt in a live
-   `agy` session (e.g. a command outside the sandbox under Request
-   Review) and capture the literal screen text and the keys that
-   dismiss it, before writing any detection regex.
+   **Verified live on `agy 1.5.28` — Ask-tier prompts are numbered lists
+   with ASCII `>` cursor, not `y`/`n` cards.** Live capture of `Command`
+   and `Create file` prompts showed:
+   - Numbered options prefixed by `> 1.` / `  2.` / `  3.` above a
+     footer containing `↑/↓ Navigate` and `esc to cancel`, confirmed
+     immediately by sending the bare digit (`"1"`, `"3"`, with
+     `newline: false`).
+   - Workspace trust prompt is an unnumbered `>` list (`> Yes, I trust
+     this folder` / `  No, exit`) above `↑/↓ Navigate · enter Confirm`,
+     confirmed by bare `Enter` (option 1) or Down arrow(s) + `Enter`.
+   So the Antigravity card detector matches those two real screen
+   shapes (without colliding with `ScreenWatcher`'s `❯ 1.` Claude Code
+   parser or normal `> ` input prompts) and replies with keystrokes.
 
 2. **Rate-limit auto-resume, including weekly windows.**
    `RateLimitWatcher` (`lib/agents_control/rate_limit_watcher.rb`) is
    the same story: `candidates` is the same agent-agnostic
    `registry.agents`, and it already distinguishes a bare
    session-length reset ("resets 3pm") from a weekly one ("resets
-   Oct 9, 10am") via `HAS_DATE`. What's unverified is only whether
-   Antigravity's own limit message matches `PATTERN`
-   (`/\blimit\b.{0,60}?\bresets?\b.../i`) — the two official pages
-   fetched for this spec say nothing about quota-message wording at
-   all, so there's no shortcut here: capture the literal text of both
-   a 5-hour and a weekly Antigravity limit message from a live
-   session before assuming either does or doesn't match; adjust
-   `PATTERN` (or add an Antigravity-specific one) based on what's
-   actually seen, not on the Claude Code wording above. Forum reports
-   (not official docs — treat as a hint, not a spec) describe the
-   5-hour allowance and the weekly pool as coupled: the 5-hour quota
-   only keeps refreshing while the weekly pool isn't exhausted, so a
-   "resets in 5 hours" message can later turn into a multi-day one —
-   `RateLimitWatcher#check`'s existing behavior of overwriting a
-   stored `spec` whenever the detected text changes already handles
-   that case correctly (`saved["spec"] != spec` re-triggers
-   `remember`), so no new logic should be needed there, only the
-   pattern/wording check above.
-   A second signal worth building in alongside the reactive one:
-   `/usage` (or the `usageIndicators: "reset"` status-line option,
-   which shows "time until the active model's quota resets" and a
-   quota percentage continuously) can be read proactively — typed
-   into the pane and the response screen-scraped, same terminal
-   control as everything else — rather than only reacting after a
-   limit message appears. Worth prototyping once the exact `/usage`
-   output format is captured from a live session.
+   Oct 9, 10am") via `HAS_DATE`.
+   **Verified live on `agy 1.5.28`:** Antigravity's 429 quota error
+   wording is `RESOURCE_EXHAUSTED (code 429): Individual quota reached.
+   Please upgrade your subscription to increase your limits. Resets in
+   167h34m54s.` (relative `in <N>h<M>m<S>s` duration after `limits.` /
+   `quota`). Meanwhile `/usage` prints `Weekly Limit Remaining ...
+   Refreshes in 6d 22h 18m` (which is remaining quota, not an exhaustion
+   stop). `RateLimitWatcher` extends `PATTERN` to match `limits?|quota`
+   + `resets`, parses relative `in ...` durations, and keeps weekly
+   reset keys alive past 24h in `Store`.
 
 3. **Auto-selecting an "Auto" variant — corrected after reading the
    actual docs, scope narrower than first assumed.** There is no
@@ -353,19 +335,11 @@ Phase 2 hooks exist.
    how much autonomy to grant the agent — not something this
    integration should silently do on the user's behalf, any more than
    the Claude Code adapter changes Claude Code's own permission mode
-   today. **So: don't build a "type the auto option" feature against
-   a menu that doesn't appear to exist.** What the user actually asked
-   for ("выбирать автоварианты если такие есть" — pick the auto
-   variant *if one exists*) is better served by: (a) leaving mode
-   selection to the user, who can already set `agentMode: auto` or a
-   permission preset themselves to get fewer prompts in the first
-   place, and (b) treating this as a standing question to re-check
-   once Phase 2 is being built and more of the real UI has been seen
-   firsthand — if a genuine in-menu "Auto" choice does turn up
-   somewhere these two pages didn't cover (the `/model` or
-   `/permissions` picker overlays weren't fetched), the same
-   immediate-select-and-notify idea from the original draft of this
-   section still applies; it just isn't confirmed to be needed yet.
+   today.    **Verified live on `agy 1.5.28`:** Both `/model` and `/permissions`
+   overlays were captured in a live session — neither contains an "Auto"
+   choice (`/model` lists Gemini 4 Neon/Carbon/Hydrogen, Orchestrator,
+   Claude Opus 5.5, Claude Sonnet 5.5; `/permissions` lists Project,
+   Shared with Antigravity, Global). Confirmed: do not build this.
 
 ## File transfer: sending files in, offering files out
 
@@ -410,12 +384,14 @@ Three distinct mechanisms today, with different amounts of new work:
    named as the one that polices this. Skip it; a session with no
    hook data yet simply has no "recent files" button, same as it
    would for Claude Code before its first hook fires.
-   Also unverified and worth capturing from a live session before
-   writing the parser: Antigravity's transcript JSON schema (is it
-   JSONL like Claude Code's? same `message.content` block shape?) and
-   its own tool names for file-touching operations — `Read`/`Edit`/
-   `Write`/`NotebookEdit` are Claude Code's names, not necessarily
-   Antigravity's.
+   **Verified live on `agy 1.5.28`:** `transcriptPath` points to
+   `transcript_full.jsonl` — JSONL where each line is a step object
+   (`type`: `"USER_INPUT"` with `<USER_REQUEST>...</USER_REQUEST>`,
+   `"PLANNER_RESPONSE"` with `content` and `tool_calls: [{name, args}]`,
+   `"GENERIC"`, `"SYSTEM_MESSAGE"`). File tools use lowercase names
+   (`read_file`, `write_file`, `edit_file`, `view_file`, `write_to_file`,
+   `replace_file_content`, `multi_replace_file_content`) with PascalCase
+   path args (`Path`, `TargetFile`, `AbsolutePath`).
 
 ## Rollout order
 
