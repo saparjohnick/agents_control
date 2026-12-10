@@ -408,7 +408,7 @@ module AgentsControl
 
       name = [chat["first_name"], chat["username"] && "@#{chat['username']}"].compact.join(" ")
       say("Done. Chat allowed: #{chat['id']} #{name}".strip, :green)
-      say("Run: agents_control bot")
+      say("Run: agents_control daemon")
     end
 
     def backend_names(registry)
