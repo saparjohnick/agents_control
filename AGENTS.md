@@ -39,6 +39,22 @@ Run a single file: `ruby -Itest test/path/to/file_test.rb`.
   boundaries; never let a `rescue` handler's own failure (e.g. a
   logging call) escape past it.
 
+## Integration principle
+
+Every agent adapter controls the *terminal*, never the tool. The only
+two legitimate signal paths are: (1) reading the screen and typing text
+into it, exactly the way a person at the keyboard would — iTerm2/tmux,
+already true of the Claude Code adapter; (2) whatever extension point
+the vendor itself documents and ships for that purpose (Claude Code's
+hooks). Never anything past that line — no scripting a tool's GUI to
+impersonate a human around a limit, no reading or replaying its
+internal/undocumented files or network traffic, no reimplementing or
+standing in for its own agent loop ("harness"). This is why Codex was
+never adapted around its hooks' limits instead of worked around some
+other way, and it governs every future adapter (Antigravity CLI
+included) the same way: a vendor that polices this kind of automation
+bans accounts for crossing it — this is a hard line, not a style call.
+
 ## Security notes
 
 The daemon binds its hook server to `127.0.0.1` only and talks to

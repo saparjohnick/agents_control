@@ -53,6 +53,13 @@ The terminal is iTerm2 or tmux, and each session picks its own backend.
 Terminalless sessions (VS Code) are visible and answer hooks too — they
 just have nothing to type into and nowhere to read a screen from.
 
+Every adapter stays inside that same boundary: controlling the
+terminal the way a person would, plus whatever extension point the
+vendor itself documents and ships (Claude Code's hooks). Nothing here
+ever reaches into a tool's internals, scripts its GUI to impersonate a
+human, or stands in for its own agent loop — crossing that line is how
+a vendor bans the account behind it, not just a style preference.
+
 ## Installation
 
 ```sh
