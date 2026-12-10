@@ -45,9 +45,17 @@ module AgentsControl
       self
     end
 
+    # `on_update` (Daemon#reload!) calls back into Daemon#stop, which
+    # calls this very method — from inside the thread #tick is already
+    # running on, the moment a pull is detected. Thread#kill on your
+    # own thread ends it right there: Daemon#reload!'s @reexec.call,
+    # which comes after its own call to #stop, would never run, and
+    # the daemon would simply die instead of restarting into the new
+    # code. @running alone is enough to stop the loop in that case —
+    # the thread is already past its last `while @running` check.
     def stop
       @running = false
-      @thread&.kill
+      @thread.kill if @thread && @thread != Thread.current
     end
 
     def tick

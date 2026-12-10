@@ -89,6 +89,24 @@ module AgentsControl
       assert_nil updater.instance_variable_get(:@thread)
     end
 
+    # Same regression as AutoReloaderTest's equivalent: Daemon#reload!
+    # calls back into this updater's own #stop from inside the thread
+    # that's already running #tick.
+    def test_stop_called_from_inside_on_update_does_not_kill_before_it_finishes
+      ran = false
+      updater = AutoUpdater.new(root: @dir, interval: 0,
+                                 executor: FakeExecutor.new(git_responses(pushed_days_ago: 5))) do
+        updater.stop
+        ran = true
+      end
+      updater.start
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
+      sleep(0.01) until ran || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      assert ran
+    end
+
     private
 
     # Only the subcommand (argv[3], after the binary, "-C", and root)

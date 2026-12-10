@@ -37,9 +37,14 @@ module AgentsControl
       self
     end
 
+    # See the identical comment on AutoReloader#stop: `on_update` calls
+    # back into Daemon#stop, which calls this very method from inside
+    # the thread #tick is already running on. Killing your own running
+    # thread ends it right there, before Daemon#reload!'s @reexec.call
+    # ever runs.
     def stop
       @running = false
-      @thread&.kill
+      @thread.kill if @thread && @thread != Thread.current
     end
 
     def tick

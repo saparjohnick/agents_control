@@ -95,6 +95,26 @@ module AgentsControl
       assert_nil reloader.instance_variable_get(:@thread)
     end
 
+    # The real shape of the bug: Daemon#reload! calls back into this
+    # reloader's own #stop from inside the very thread that detected
+    # the pull. Thread#kill on your own thread would end it right
+    # there — this proves the callback actually finishes instead.
+    def test_stop_called_from_inside_on_update_does_not_kill_before_it_finishes
+      ran = false
+      reloader = AutoReloader.new(root: @dir, interval: 0,
+                                   executor: responses(head: "old", upstream: "old")) do
+        reloader.stop
+        ran = true
+      end
+      reloader.start
+      advance(reloader, head: "new", upstream: "new")
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
+      sleep(0.01) until ran || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      assert ran
+    end
+
     private
 
     # AutoReloader keeps one GitRoot, built once in #initialize — swap
