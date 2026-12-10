@@ -239,15 +239,17 @@ module AgentsControl
       end
 
       # Via a temporary file: an interrupted write must not leave the
-      # user with no Claude Code settings at all. Chmod'd before the
-      # rename: this file carries our hook secret in plaintext once
-      # install! runs, and it must never sit world-readable, even briefly.
+      # user with no Claude Code settings at all. This file carries our
+      # hook secret in plaintext once install! runs, and it must never
+      # sit world-readable — not even for the moment between a plain
+      # File.write and a chmod landing after it, so the permission goes
+      # to the open call itself instead. The pid in the name keeps an
+      # install! and an uninstall! racing from colliding on one temp path.
       def write_settings(settings)
         FileUtils.mkdir_p(File.dirname(@settings_path))
-        temporary = "#{@settings_path}.agents_control.tmp"
+        temporary = "#{@settings_path}.agents_control.#{Process.pid}.tmp"
 
-        File.write(temporary, JSON.pretty_generate(settings))
-        File.chmod(0o600, temporary)
+        File.open(temporary, "w", 0o600) { |file| file.write(JSON.pretty_generate(settings)) }
         File.rename(temporary, @settings_path)
         true
       ensure

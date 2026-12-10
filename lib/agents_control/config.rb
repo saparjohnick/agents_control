@@ -149,16 +149,17 @@ module AgentsControl
       self
     end
 
-    # Written through a temp file, chmod'd before the rename: the file
-    # may contain the allowed-chats list, and it must never be
-    # world-readable even for the brief moment between creation and the
-    # permission change landing on the final path.
+    # Written through a temp file: the file may contain the
+    # allowed-chats list, and it must never be world-readable — not
+    # even for the moment between a plain File.write (created at
+    # whatever the process umask leaves, typically 0644) and a chmod
+    # landing after it. The permission goes to the open call itself
+    # instead, so the file never exists at any mode but 0600.
     def save
       FileUtils.mkdir_p(File.dirname(path))
       temporary = "#{path}.#{Process.pid}.tmp"
 
-      File.write(temporary, YAML.dump(@data))
-      File.chmod(0o600, temporary)
+      File.open(temporary, "w", 0o600) { |file| file.write(YAML.dump(@data)) }
       File.rename(temporary, path)
       self
     ensure

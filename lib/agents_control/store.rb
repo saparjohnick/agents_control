@@ -117,13 +117,15 @@ module AgentsControl
     end
 
     # Replace via rename: a process reading the file at that moment sees
-    # either the whole old version or the whole new one, never half of either.
+    # either the whole old version or the whole new one, never half of
+    # either. The permission goes to the open call itself, not a chmod
+    # after the fact — otherwise the file would briefly exist
+    # world-readable, at the process umask, before the chmod caught up.
     def save_file(data)
       FileUtils.mkdir_p(File.dirname(path))
       temporary = "#{path}.#{Process.pid}.tmp"
 
-      File.write(temporary, JSON.generate(data))
-      File.chmod(0o600, temporary)
+      File.open(temporary, "w", 0o600) { |file| file.write(JSON.generate(data)) }
       File.rename(temporary, path)
     ensure
       FileUtils.rm_f(temporary) if temporary && File.exist?(temporary)
