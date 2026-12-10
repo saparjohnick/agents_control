@@ -55,6 +55,59 @@ module AgentsControl
       Enter to select · Tab/Arrow keys to navigate · Esc to cancel
     SCREEN
 
+    # Live-captured Antigravity CLI 1.5.28 cards and normal prompt.
+    AGY_COMMAND_CARD = <<~SCREEN
+      ● Bash(echo hello_from_probe)
+      Command
+      ────────────────────────────────────────────────────────────────────────────
+      Requesting permission for:
+         echo hello_from_probe
+      Run this command?
+      > 1. Yes, run command
+        2. Yes, and always allow in this conversation for commands that start with 'echo'
+        3. Yes, and always allow for commands that start with 'echo' (Persist to settings.json)
+        4. No, cancel
+        ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+      esc to cancel
+    SCREEN
+
+    AGY_CREATE_FILE_CARD = <<~SCREEN
+      ● Create(/tmp/agy-ui-probe/a.txt)
+      Create file
+      ────────────────────────────────────────────────────────────────────────────
+      /private/tmp/agy-ui-probe/a.txt  +1
+        1  +  ok
+      Reason: outside workspace
+      Allow creation of this file?
+      > 1. Yes, allow creation
+        2. Yes, and always allow non-workspace access
+        3. No, deny creation
+        ↑/↓ Navigate · f full diff
+      esc to cancel
+    SCREEN
+
+    AGY_TRUST_CARD = <<~SCREEN
+      Accessing workspace:
+
+      /tmp/agy-ui-probe
+
+      Do you trust the contents of this project?
+
+      Antigravity CLI requires permission to read, edit, and execute files here.
+
+      > Yes, I trust this folder
+        No, exit
+
+        ↑/↓ Navigate · enter Confirm
+    SCREEN
+
+    AGY_NORMAL_PROMPT = <<~SCREEN
+      ────────────────────────────────────────────────────────────────────────────
+      > Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
+      ────────────────────────────────────────────────────────────────────────────
+      ? for shortcuts                                 auto · Orchestrator · high
+    SCREEN
+
     def setup
       @dir = Dir.mktmpdir
       @store = Store.new(path: File.join(@dir, "store.json"))
@@ -239,11 +292,73 @@ module AgentsControl
       watcher.tick
     end
 
+    # ── Antigravity prompt cards ────────────────────────────────────────
+
+    def test_recognises_antigravity_command_card_and_includes_header
+      agy = session(agent: :antigravity)
+      watcher_with(FakeBackend.new(AGY_COMMAND_CARD), session: agy).tick
+
+      assert_includes @api.last_text, "echo hello_from_probe"
+      assert_includes @api.last_text, "1. Yes, run command"
+      assert_includes @api.last_text, "4. No, cancel"
+    end
+
+    def test_antigravity_numbered_card_buttons_send_bare_digit_without_newline
+      agy = session(agent: :antigravity)
+      watcher_with(FakeBackend.new(AGY_CREATE_FILE_CARD), session: agy).tick
+
+      rows = @api.sent.last[:markup][:inline_keyboard]
+      assert_equal 3, rows.size
+
+      allow_payload = @store.get(rows[0][0][:callback_data])
+      deny_payload = @store.get(rows[2][0][:callback_data])
+
+      assert_equal "card_choice", allow_payload["action"]
+      assert_equal "1", allow_payload["key"]
+      assert_equal false, allow_payload["newline"]
+      assert_equal "3", deny_payload["key"]
+      assert_equal false, deny_payload["newline"]
+    end
+
+    def test_recognises_antigravity_trust_card_with_arrow_and_enter_payloads
+      agy = session(agent: :antigravity)
+      watcher_with(FakeBackend.new(AGY_TRUST_CARD), session: agy).tick
+
+      assert_includes @api.last_text, "Do you trust the contents of this project?"
+      rows = @api.sent.last[:markup][:inline_keyboard]
+      assert_equal 2, rows.size
+
+      first = @store.get(rows[0][0][:callback_data])
+      second = @store.get(rows[1][0][:callback_data])
+
+      assert_equal({ "action" => "card_choice", "session_id" => "S1", "key" => "", "newline" => true,
+                     "label" => "Yes, I trust this folder" }, first)
+      assert_equal({ "action" => "card_choice", "session_id" => "S1", "downs" => 1, "newline" => true,
+                     "label" => "No, exit" }, second)
+    end
+
+    def test_antigravity_normal_prompt_and_overlays_do_not_trigger_card_detection
+      agy = session(agent: :antigravity)
+      watcher_with(FakeBackend.new(AGY_NORMAL_PROMPT), session: agy).tick
+
+      assert_empty @api.sent
+    end
+
+    def test_antigravity_card_deduplicates_and_remembers_reply_target
+      agy = session(agent: :antigravity)
+      watcher = watcher_with(FakeBackend.new(AGY_COMMAND_CARD), session: agy)
+
+      3.times { watcher.tick }
+
+      assert_equal 1, @api.sent.size
+      assert_equal "S1", @store.get("reply:424242:1")["session_id"]
+    end
+
     private
 
-    def session(backend: :iterm2, tty: "/dev/ttys017")
+    def session(backend: :iterm2, tty: "/dev/ttys017", agent: :claude_code)
       Session.new(id: "S1", backend: backend, tty: tty,
-                 title: "work", cwd: "/tmp/probe", agent: :claude_code)
+                 title: "work", cwd: "/tmp/probe", agent: agent)
     end
 
     def watcher_with(backend, config: @config, session: session())

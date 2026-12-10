@@ -678,6 +678,36 @@ module AgentsControl
           assert_includes @api.last_text, "already closed"
         end
 
+        def test_card_choice_sends_bare_digit_without_newline_and_supports_arrow_navigation
+          agy = Session.new(id: "AGY1", backend: :tmux, tty: "/dev/ttys099", cwd: Fixtures::CWD, agent: :antigravity)
+          sent = []
+          backend = Object.new
+          backend.define_singleton_method(:send_text) do |id, text, newline: true|
+            sent << { id: id, text: text, newline: newline }
+            true
+          end
+          router = Router.new(api: @api, registry: FakeMultiRegistry.new([agy], backend),
+                              store: @store, config: @config, passphrase: FakePassphrase.new(nil),
+                              reload_trigger: -> {}, attachment_queue: FakeAttachmentQueue.new)
+
+          digit_key = @store.put({ "action" => "card_choice", "session_id" => "AGY1",
+                                   "key" => "1", "newline" => false })
+          router.handle(pressed(digit_key, chat_id: OWNER))
+
+          assert_equal [{ id: "AGY1", text: "1", newline: false }], sent
+          assert_includes @api.last_text, "Sent choice"
+
+          sent.clear
+          arrow_key = @store.put({ "action" => "card_choice", "session_id" => "AGY1",
+                                   "downs" => 1, "newline" => true })
+          router.handle(pressed(arrow_key, chat_id: OWNER))
+
+          assert_equal [
+            { id: "AGY1", text: "\e[B", newline: false },
+            { id: "AGY1", text: "", newline: true }
+          ], sent
+        end
+
         # A tapped AskUserQuestion option button, same idea as
         # menu_choice: no hook involved, just the same keystroke a human
         # would type into the pane.

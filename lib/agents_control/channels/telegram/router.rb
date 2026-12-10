@@ -1079,6 +1079,7 @@ module AgentsControl
           when "getfile" then send_file(chat_id, payload["path"])
           when "setting" then change_setting(chat_id, payload)
           when "menu_choice" then choose_menu_option(chat_id, payload)
+          when "card_choice" then choose_card_option(chat_id, payload)
           when "passphrase_wizard" then start_wizard(chat_id)
           when "passphrase_never" then stop_offering(chat_id)
           when "ask_question_choice" then answer_ask_user_question(chat_id, payload)
@@ -1127,6 +1128,26 @@ module AgentsControl
 
           ok = registry.backend_for(session).send_text(session.id, payload["choice"].to_s)
           say(chat_id, ok ? "Chose \"#{payload['choice']}\" in #{session.label}." : "Couldn't send the choice.")
+        end
+
+        # Antigravity Ask-tier cards confirm immediately on a bare digit
+        # keystroke (newline: false); unnumbered trust prompts move with Down
+        # arrow(s) and confirm with Enter.
+        def choose_card_option(chat_id, payload)
+          session = registry.refresh.find(payload["session_id"])
+          return say(chat_id, "That session is already closed.") unless session
+
+          backend = registry.backend_for(session)
+          downs = payload["downs"].to_i
+          ok = if downs.positive?
+                 downs.times.all? do
+                   backend.send_text(session.id, "\e[B", newline: false).tap { sleep(0.05) }
+                 end && backend.send_text(session.id, "", newline: true)
+               else
+                 backend.send_text(session.id, payload["key"].to_s, newline: payload["newline"] ? true : false)
+               end
+
+          say(chat_id, ok ? "Sent choice to #{session.label}." : "Couldn't send the choice.")
         end
 
         # Same mechanism as choose_menu_option: types the option number
