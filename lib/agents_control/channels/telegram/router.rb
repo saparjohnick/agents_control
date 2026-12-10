@@ -949,7 +949,7 @@ module AgentsControl
 
         def context(chat_id, argument)
           with_session(chat_id, argument) do |session|
-            transcript = Transcript.for_cwd(session.cwd, root: transcript_root)
+            transcript = transcript_for(session)
 
             unless transcript.exists?
               next say(chat_id, "No transcript found — the agent may not have run here.")
@@ -976,7 +976,7 @@ module AgentsControl
         end
 
         def offer_recent_files(chat_id, session)
-          transcript = Transcript.for_cwd(session.cwd, root: transcript_root)
+          transcript = transcript_for(session)
           paths = transcript.recent_files(RECENT_FILES_OFFERED)
 
           return say(chat_id, "No recently touched files found for #{session.label}.") if paths.empty?
@@ -1204,12 +1204,25 @@ module AgentsControl
         end
 
         def show_agent_context(chat_id, session)
-          transcript = Transcript.for_cwd(session.cwd, root: transcript_root)
+          transcript = transcript_for(session)
 
           return say(chat_id, "The screen is empty, and no transcript was found.") unless transcript.exists?
 
           sent = say_chunked(chat_id, "📄 #{session.label} (transcript)\n\n", transcript.render)
           sent.each { |msg| remember_reply(chat_id, msg, session) }
+        end
+
+        # Hook-delivered transcriptPath is cached per terminal session ID;
+        # for Antigravity we never reconstruct project directories on disk.
+        def transcript_for(session)
+          cached = @store.get("transcript:#{session.id}")
+          if cached
+            transcript = Transcript.new(cached)
+            return transcript if transcript.exists? || session.agent == :antigravity
+          end
+          return Transcript.new(nil) if session.agent == :antigravity
+
+          Transcript.for_cwd(session.cwd, root: transcript_root)
         end
 
         def close_session(chat_id, session)

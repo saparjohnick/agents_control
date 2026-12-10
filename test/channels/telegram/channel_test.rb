@@ -252,6 +252,15 @@ module AgentsControl
           assert_equal "S1", @store.get("last:424242")["session_id"]
         end
 
+        def test_remember_session_caches_hook_transcript_path_for_the_terminal_session
+          channel = channel_with_registry(FakeRegistry.new([agent_session("S1")]))
+          event = Agents::Antigravity.new.to_event(Fixtures::AGY_HOOK_SESSION_START)
+
+          channel.remember_session(event)
+
+          assert_equal Fixtures::AGY_TRANSCRIPT, @store.get("transcript:S1")
+        end
+
         # ── AskUserQuestion ──────────────────────────────────────────────
         #
         # Not a request for tool access, so "Allow"/"Deny" don't apply —

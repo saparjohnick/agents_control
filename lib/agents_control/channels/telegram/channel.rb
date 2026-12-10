@@ -56,13 +56,18 @@ module AgentsControl
           return unless event.session_id && event.cwd
 
           key = session_map_key(event.session_id)
-          return if @store.get(key)
+          terminal_id = @store.get(key)
 
-          session = resolve_session(event)
-          return unless session
+          unless terminal_id
+            session = resolve_session(event)
+            if session
+              terminal_id = session.id
+              @store.put(terminal_id, ttl: REPLY_TARGET_TTL, key: key)
+              remember_as_last(event, session) if event.kind == :started
+            end
+          end
 
-          @store.put(session.id, ttl: REPLY_TARGET_TTL, key: key)
-          remember_as_last(event, session) if event.kind == :started
+          cache_transcript(terminal_id, event)
         end
 
         private
@@ -193,6 +198,12 @@ module AgentsControl
         def mapped_session_id(event) = @store.get(session_map_key(event.session_id))
 
         def session_map_key(session_id) = "agent_session:#{session_id}"
+
+        def cache_transcript(terminal_id, event)
+          return unless terminal_id && !event.transcript_path.to_s.empty?
+
+          @store.put(event.transcript_path, ttl: REPLY_TARGET_TTL, key: "transcript:#{terminal_id}")
+        end
 
         # A short session tag in the header. Needed so that in a chat
         # with several agents it's clear which one a message belongs to

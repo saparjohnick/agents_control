@@ -156,5 +156,31 @@ module AgentsControl
 
       assert_includes entries.first[:text], "continue, or show the plan"
     end
+
+    # ── Antigravity transcript_full.jsonl ─────────────────────────────────
+
+    def test_parses_antigravity_user_and_planner_entries
+      File.write(@path, Fixtures::AGY_TRANSCRIPT_LINES)
+
+      entries = Transcript.new(@path).last(10)
+
+      assert_equal 3, entries.size
+      assert_equal({ role: "user", text: "Fix the failing build." }, entries[0])
+      assert_equal({ role: "assistant", text: "→ read_file" }, entries[1])
+      assert_equal({ role: "assistant", text: "Should I update the lockfile too?\n→ edit_file" }, entries[2])
+    end
+
+    def test_last_assistant_text_ignores_tool_only_and_generic_entries
+      File.write(@path, Fixtures::AGY_TRANSCRIPT_LINES)
+
+      assert_equal "Should I update the lockfile too?", Transcript.new(@path).last_assistant_text
+    end
+
+    def test_recent_files_supports_antigravity_tool_calls
+      File.write(@path, Fixtures::AGY_TRANSCRIPT_LINES)
+
+      assert_equal ["#{Fixtures::CWD}/app.rb", "#{Fixtures::CWD}/Gemfile"],
+                   Transcript.new(@path).recent_files
+    end
   end
 end

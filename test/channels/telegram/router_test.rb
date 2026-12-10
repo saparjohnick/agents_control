@@ -978,6 +978,45 @@ module AgentsControl
           assert_equal [{ chat_id: OWNER, path: file, caption: nil }], @api.documents
         end
 
+        # Antigravity transcripts are fed exclusively from the hook payload's
+        # transcriptPath — never by reconstructing undocumented on-disk project slugs.
+        def test_antigravity_getfile_and_context_use_cached_hook_transcript_without_cwd_fallback
+          agy_session = Session.new(id: "AGY1", backend: :iterm2, tty: "/dev/ttys099",
+                                    cwd: "/Users/devbox/projects/backend_api", agent: :antigravity)
+          backend = RecordingBackend.new
+          # Plant a Claude-style transcript at transcript_root to prove it is never read for :antigravity.
+          project = File.join(@dir, "projects", Transcript.slug(agy_session.cwd))
+          FileUtils.mkdir_p(project)
+          File.write(File.join(project, "s.jsonl"), Fixtures::TRANSCRIPT_WITH_FILES)
+
+          router = Router.new(
+            api: @api,
+            registry: FakeMultiRegistry.new([agy_session], backend),
+            store: @store,
+            config: config_with_transcripts,
+            passphrase: FakePassphrase.new(nil),
+            reload_trigger: -> {},
+            attachment_queue: FakeAttachmentQueue.new
+          )
+
+          router.handle(incoming("/agents", chat_id: OWNER))
+          number = number_of_in(@api.last_text, "backend_api")
+
+          router.handle(incoming("/getfile #{number}", chat_id: OWNER))
+          assert_includes @api.last_text, "No recently touched files"
+
+          agy_transcript = File.join(@dir, "agy_transcript_full.jsonl")
+          File.write(agy_transcript, Fixtures::AGY_TRANSCRIPT_LINES)
+          @store.put(agy_transcript, key: "transcript:AGY1")
+
+          router.handle(incoming("/getfile #{number}", chat_id: OWNER))
+          labels = @api.sent.last[:markup][:inline_keyboard].flatten.map { |b| b[:text] }
+          assert_equal %w[app.rb Gemfile], labels
+
+          router.handle(incoming("/context #{number}", chat_id: OWNER))
+          assert_includes unescape_markdown(@api.last_text), "Should I update the lockfile too?"
+        end
+
         # ── replies to service messages ────────────────────────────────
 
         # /context shows the transcript, and must work the same way /run

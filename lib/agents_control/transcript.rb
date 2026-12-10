@@ -82,6 +82,11 @@ module AgentsControl
     end
 
     SINGLE_FILE_TOOLS = %w[Read Edit Write NotebookEdit].freeze
+    AGY_FILE_TOOLS = %w[
+      read_file write_file edit_file view_file write_to_file
+      replace_file_content multi_replace_file_content
+    ].freeze
+    FILE_PATH_KEYS = %w[file_path Path TargetFile AbsolutePath].freeze
 
     # The N most recently touched files, most recent first and deduplicated.
     def recent_files(count = 2)
@@ -107,13 +112,35 @@ module AgentsControl
     def parse(raw)
       raw.each_line.filter_map do |line|
         entry = JSON.parse(line)
-        text = extract(entry)
-        next if text.nil? || text.empty?
+        parsed = extract_entry(entry)
+        next if parsed.nil? || parsed[:text].empty?
 
-        { role: entry["type"] || entry.dig("message", "role"), text: text }
+        parsed
       rescue JSON::ParserError
         nil
       end
+    end
+
+    def extract_entry(entry)
+      case entry["type"]
+      when "USER_INPUT"
+        { role: "user", text: unwrap_user_request(entry["content"]) }
+      when "PLANNER_RESPONSE"
+        parts = [entry["content"].to_s.strip]
+        parts.concat(Array(entry["tool_calls"]).filter_map { |tc| "→ #{tc['name']}" if tc.is_a?(Hash) && tc["name"] })
+        { role: "assistant", text: parts.reject(&:empty?).join("\n").strip }
+      else
+        text = extract(entry)
+        return nil if text.nil? || text.empty?
+
+        { role: entry["type"] || entry.dig("message", "role"), text: text }
+      end
+    end
+
+    def unwrap_user_request(content)
+      raw = content.to_s
+      match = raw.match(%r{<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>}m)
+      (match ? match[1] : raw).strip
     end
 
     # Content is either a string or an array of blocks; tool calls are
@@ -139,8 +166,12 @@ module AgentsControl
 
     def touched_file_paths(raw)
       raw.each_line.flat_map do |line|
-        blocks = JSON.parse(line).dig("message", "content")
-        blocks.is_a?(Array) ? blocks.filter_map { |block| touched_file_path(block) } : []
+        entry = JSON.parse(line)
+        blocks = entry.dig("message", "content")
+        calls = entry["tool_calls"]
+
+        paths = blocks.is_a?(Array) ? blocks.filter_map { |block| touched_file_path(block) } : []
+        paths + (calls.is_a?(Array) ? calls.filter_map { |call| touched_agy_file_path(call) } : [])
       rescue JSON::ParserError
         []
       end
@@ -151,6 +182,19 @@ module AgentsControl
 
       path = block.dig("input", "file_path")
       path unless path.to_s.empty?
+    end
+
+    def touched_agy_file_path(call)
+      return nil unless call.is_a?(Hash) && AGY_FILE_TOOLS.include?(call["name"])
+
+      args = call["args"]
+      return nil unless args.is_a?(Hash)
+
+      FILE_PATH_KEYS.each do |key|
+        path = args[key]
+        return path unless path.to_s.empty?
+      end
+      nil
     end
 
     def assistant_prose(entry)
