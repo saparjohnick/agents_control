@@ -16,8 +16,11 @@ module AgentsControl
   # — a limit doesn't hit every few seconds, so polling once a minute
   # keeps the cost of scanning iTerm2 via AppleScript low.
   class RateLimitWatcher
-    # "limit ... resets [at] <everything to the end of the line>".
-    PATTERN = /\blimit\b.{0,60}?\bresets?\b\s*(?:at\s+)?(.+?)\s*$/i
+    # "limit(s)/quota ... resets [at] <everything to the end of the line>".
+    PATTERN = /\b(?:limits?|quota)\b.{0,120}?\bresets?\b\s*(?:at\s+)?(.+?)\.?\s*$/i
+
+    # Relative countdowns ("in 167h34m54s", "in 4h 30m", "in 2d 3h").
+    RELATIVE = /\Ain\s+(?:(\d+)\s*d(?:ays?)?\s*)?(?:(\d+)\s*h(?:ours?|rs?)?\s*)?(?:(\d+)\s*m(?:in(?:ute)?s?)?\s*)?(?:(\d+)\s*s(?:ec(?:ond)?s?)?)?\z/i
 
     # A timezone in parentheses at the end of the line, if present — for
     # display to the human. Not accounted for programmatically: Time.parse
@@ -103,15 +106,18 @@ module AgentsControl
       reset_at = parse_reset_time(spec)
       return notify_unparseable(session, spec) unless reset_at
 
+      ttl = [(reset_at - now).to_i + GRACE + 3600, 86_400].max
       @store.put({ "spec" => spec, "reset_at" => reset_at.iso8601, "fired" => false },
-                 ttl: 86_400, key: key)
+                 ttl: ttl, key: key)
       notify_detected(session, spec, reset_at)
     end
 
     def parse_reset_time(spec)
-      zone = spec[ZONE, 1]
       clean = spec.sub(ZONE, "").strip
       return nil if clean.empty?
+
+      relative = parse_relative_duration(clean)
+      return relative if relative
 
       time = Time.parse(clean, now)
 
@@ -125,6 +131,16 @@ module AgentsControl
       time
     rescue ArgumentError, TypeError
       nil
+    end
+
+    def parse_relative_duration(clean)
+      m = clean.match(RELATIVE)
+      return nil unless m
+
+      days, hours, minutes, seconds = m.captures
+      return nil if [days, hours, minutes, seconds].all?(&:nil?)
+
+      now + (days.to_i * 86_400) + (hours.to_i * 3600) + (minutes.to_i * 60) + seconds.to_i
     end
 
     # The session could have closed between detecting the limit and the

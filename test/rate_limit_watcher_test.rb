@@ -42,6 +42,46 @@ module AgentsControl
       assert_empty @api.sent
     end
 
+    # Live-observed Antigravity 429 quota wording uses relative durations.
+    def test_recognises_antigravity_weekly_quota_with_relative_duration
+      msg = "RESOURCE_EXHAUSTED (code 429): Individual quota reached. " \
+            "Please upgrade your subscription to increase your limits. Resets in 167h34m54s."
+      build(msg).tick
+
+      expected = @now + (167 * 3600) + (34 * 60) + 54
+      assert_includes @api.last_text, "hit a limit"
+      assert_includes @api.last_text, expected.strftime("%H:%M %d.%m")
+    end
+
+    def test_recognises_antigravity_5_hour_relative_duration_and_fires_after_weekly_ttl
+      store = Store.new(path: File.join(@dir, "clocked_store.json"), clock: -> { @now.to_i })
+      backend = FakeBackend.new("Individual quota reached. Please upgrade to increase your limits. Resets in 48h 0m.")
+      watcher = RateLimitWatcher.new(registry: FakeRegistry.new(session, backend),
+                                     config: @config, store: store, api: @api, clock: -> { @now })
+
+      watcher.tick
+      @now += (48 * 3600) + RateLimitWatcher::GRACE + 1
+      watcher.tick
+
+      assert backend.sent_text, "weekly limit entry must survive in store past 24h"
+    end
+
+    # `/usage` prints remaining quota ("Refreshes in ..."), not exhaustion.
+    def test_ignores_antigravity_usage_overlay_refreshes_text
+      usage = <<~TEXT
+        GEMINI MODELS
+          Weekly Limit Remaining
+            [████████████] 91.88%
+            Refreshes in 6d 22h 18m
+          Five Hour Limit Remaining
+            Refreshes in 3h 18m
+      TEXT
+
+      build(usage).tick
+
+      assert_empty @api.sent
+    end
+
     # ── rolling over midnight and over a year ────────────────────────────
 
     # "3pm" already passed today — a bare time of day gone into the past
