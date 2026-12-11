@@ -433,7 +433,7 @@ module AgentsControl
     def row_for(session)
       [
         state_marker(session),
-        session.agent ? session.agent.to_s : (session.foreground_command || "—"),
+        session.tool_label,
         session.label,
         location(session),
         session.id

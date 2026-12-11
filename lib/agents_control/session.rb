@@ -7,6 +7,12 @@ module AgentsControl
   # denominator the core and Telegram operate on. Anything backend-specific
   # lives in the adapters.
   class Session
+    TOOL_NAMES = {
+      claude_code: "claude",
+      antigravity: "agy",
+      codex: "codex"
+    }.freeze
+
     attr_reader :id, :backend, :tty, :title, :cwd, :agent, :agent_pid, :foreground_command
 
     def initialize(id:, backend: nil, tty: nil, title: nil, cwd: nil,
@@ -45,6 +51,14 @@ module AgentsControl
 
       id.to_s
     end
+
+    def tool_label
+      return TOOL_NAMES.fetch(agent, agent.to_s) if agent
+
+      foreground_command || "—"
+    end
+
+    def short_tag = "##{id.to_s.delete('-')[0, 4].downcase}"
 
     def with(**attrs)
       Session.new(**to_h.merge(attrs))

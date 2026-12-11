@@ -16,8 +16,14 @@ module AgentsControl
   # — a limit doesn't hit every few seconds, so polling once a minute
   # keeps the cost of scanning iTerm2 via AppleScript low.
   class RateLimitWatcher
-    # "limit(s)/quota ... resets [at] <everything to the end of the line>".
-    PATTERN = /\b(?:limits?|quota)\b.{0,120}?\bresets?\b\s*(?:at\s+)?(.+?)\.?\s*$/i
+    # Requires an exhaustion indicator ("limit reached", "hit your ... limit",
+    # "quota reached", etc.) before "resets" so code, logs, or prose merely
+    # mentioning limits and resets do not fire false alarms.
+    PATTERN = /(?:\b(?:limits?|quota)\b.{0,40}?\b(?:reached|hit|exceeded|exhausted)\b|\bhit\b.{0,30}?\blimit\b).{0,100}?\bresets?\b\s*(?:at\s+)?(.+?)\.?\s*$/i
+
+    # Lines from diffs, code, comments, or quoted snippets on screen.
+    CODE_OR_DIFF_LINE = /\A\s*(?:[+\-]\s|#|\/\/|def\s|class\s|assert|build\(|PATTERN\b)/
+    QUOTED_RESET = /(?:^|[\s=(\[,:])(["'])(?:(?!\1).)*\bresets?\b/i
 
     # Relative countdowns ("in 167h34m54s", "in 4h 30m", "in 2d 3h").
     RELATIVE = /\Ain\s+(?:(\d+)\s*d(?:ays?)?\s*)?(?:(\d+)\s*h(?:ours?|rs?)?\s*)?(?:(\d+)\s*m(?:in(?:ute)?s?)?\s*)?(?:(\d+)\s*s(?:ec(?:ond)?s?)?)?\z/i
@@ -99,7 +105,11 @@ module AgentsControl
     # The last textual match — the one closest to the screen's current
     # state, not a random mention of a limit somewhere in the scrollback.
     def detect(text)
-      text.to_s.each_line.map(&:chomp).filter_map { |line| line[PATTERN, 1] }.last
+      text.to_s.each_line.map(&:chomp).filter_map do |line|
+        next if line.match?(CODE_OR_DIFF_LINE) || line.match?(QUOTED_RESET)
+
+        line[PATTERN, 1]
+      end.last
     end
 
     def remember(session, key, spec)
@@ -157,7 +167,7 @@ module AgentsControl
       ok = type_resume(fresh)
       @store.put(saved.merge("fired" => true), ttl: 3600, key: key)
 
-      broadcast("✅ #{fresh.label}: the limit reset, sent \"#{resume_message}\".", session: fresh) if ok
+      broadcast("✅ #{session_header(fresh)}: the limit reset, sent \"#{resume_message}\".", session: fresh) if ok
     end
 
     def type_resume(session)
@@ -172,7 +182,7 @@ module AgentsControl
     end
 
     def notify_detected(session, spec, reset_at)
-      broadcast("⏳ #{session.label} hit a limit: \"#{spec}\".\n" \
+      broadcast("⏳ #{session_header(session)} hit a limit: \"#{spec}\".\n" \
                 "Resets at #{reset_at.strftime('%H:%M %d.%m')} — I'll send \"#{resume_message}\" myself.",
                 session: session)
     end
@@ -183,9 +193,11 @@ module AgentsControl
       return if @store.get(key) == spec
 
       @store.put(spec, ttl: 3600, key: key)
-      broadcast("⚠️ #{session.label} looks like it hit a limit, but I couldn't parse the reset time: \"#{spec}\".\n" \
+      broadcast("⚠️ #{session_header(session)} looks like it hit a limit, but I couldn't parse the reset time: \"#{spec}\".\n" \
                 "Answer manually whenever you see fit.", session: session)
     end
+
+    def session_header(session) = "#{session.tool_label} · #{session.label} #{session.short_tag}"
 
     def broadcast(text, session: nil)
       chats.each do |chat_id|

@@ -143,8 +143,7 @@ module AgentsControl
         end
 
         def describe(session)
-          parts = [session.agent ? session.agent.to_s : (session.foreground_command || "—")]
-          parts << session.label
+          parts = [session.tool_label, session.label]
           parts << (session.terminalless? ? "vscode" : session.tty.to_s.sub(%r{\A/dev/}, ""))
 
           parts.join(" · ")

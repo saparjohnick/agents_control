@@ -27,7 +27,7 @@ module AgentsControl
     # Antigravity CLI Ask-tier cards use an ASCII `>` cursor on `1.` and
     # an explicit navigation/cancel footer underneath.
     AGY_CURSOR_OPTION = /^\s*>\s*1\.\s+(.+?)\s*$/
-    AGY_CARD_FOOTER = %r{↑/↓ Navigate|esc to cancel}i
+    AGY_CARD_FOOTER = %r{↑/↓ Navigate}i
     AGY_TRUST_FOOTER = %r{↑/↓ Navigate.*enter Confirm}i
     AGY_UNNUMBERED_CURSOR = /^\s*>\s+(?!\d+\.)(.+?)\s*$/
     HORIZONTAL_RULE = /^\s*[─━\-]{4,}\s*$/
@@ -215,7 +215,7 @@ module AgentsControl
     end
 
     def notify(session, options)
-      text = "🖥 #{session.label} is waiting for a choice in the terminal:\n\n" +
+      text = "🖥 #{session_header(session)} is waiting for a choice in the terminal:\n\n" +
              options.each_with_index.map { |option, i| "#{i + 1}. #{option}" }.join("\n")
 
       deliver_notification(session, text, buttons(session, options))
@@ -224,10 +224,12 @@ module AgentsControl
     def notify_card(session, card)
       lines = card[:header] + (card[:header].empty? ? [] : [""]) +
               card[:options].each_with_index.map { |option, i| "#{i + 1}. #{option}" }
-      text = "🖥 #{session.label} is waiting for a choice in the terminal:\n\n#{lines.join("\n")}"
+      text = "🖥 #{session_header(session)} is waiting for a choice in the terminal:\n\n#{lines.join("\n")}"
 
       deliver_notification(session, text, card_buttons(session, card))
     end
+
+    def session_header(session) = "#{session.tool_label} · #{session.label} #{session.short_tag}"
 
     def deliver_notification(session, text, reply_markup)
       chats.each do |chat_id|

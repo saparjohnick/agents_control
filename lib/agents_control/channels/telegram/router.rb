@@ -246,7 +246,7 @@ module AgentsControl
           exact = registry.refresh.find(learned_session_id(target))
           return exact if exact && !exact.terminalless? && (!target["from_agent"] || exact.agent?)
 
-          matching = tabs_for(target["cwd"], agents_only: target["from_agent"])
+          matching = tabs_for(target["cwd"], agents_only: target["from_agent"], agent: target["agent"])
           return matching.first if matching.size == 1
 
           if matching.empty?
@@ -307,16 +307,19 @@ module AgentsControl
         # A message that came from an agent is answered only to an agent:
         # once that agent is gone, a shell left in the same folder is not
         # its successor, and the reply would be run there as a command.
-        def tabs_for(cwd, agents_only: false)
+        def tabs_for(cwd, agents_only: false, agent: nil)
           tabs = registry.sessions.reject(&:terminalless?)
 
           same = tabs.select { |s| s.cwd == cwd }
           unless same.empty?
-            agents = same.select(&:agent?)
+            agents = same.select { |s| s.agent? && (agent.to_s.empty? || s.agent.to_s == agent.to_s) }
             return agents.empty? && !agents_only ? same : agents
           end
 
-          above = tabs.select { |s| s.agent? && !s.cwd.to_s.empty? && cwd.to_s.start_with?(File.join(s.cwd, "")) }
+          above = tabs.select do |s|
+            s.agent? && (agent.to_s.empty? || s.agent.to_s == agent.to_s) &&
+              !s.cwd.to_s.empty? && cwd.to_s.start_with?(File.join(s.cwd, ""))
+          end
           nearest = above.map { |s| s.cwd.length }.max
           above.select { |s| s.cwd.length == nearest }
         end
@@ -955,7 +958,7 @@ module AgentsControl
               next say(chat_id, "No transcript found — the agent may not have run here.")
             end
 
-            sent = say_chunked(chat_id, "📄 #{session.label}\n\n", transcript.render)
+            sent = say_chunked(chat_id, "📄 #{session_header(session)}\n\n", transcript.render)
             sent.each { |msg| remember_reply(chat_id, msg, session) }
           end
         end
@@ -982,7 +985,7 @@ module AgentsControl
           return say(chat_id, "No recently touched files found for #{session.label}.") if paths.empty?
 
           markup = { inline_keyboard: paths.map { |path| [file_button(path)] } }
-          say(chat_id, "📄 Recent files in #{session.label}:", markup: markup)
+          say(chat_id, "📄 Recent files in #{session_header(session)}:", markup: markup)
         end
 
         def file_button(path)
@@ -1217,11 +1220,13 @@ module AgentsControl
         # can share the same project directory and so the same label. The
         # tty is what actually distinguishes them, and it's the same
         # identifier a terminal's own window/tab chrome would show.
+        def session_header(session) = "#{session.tool_label} · #{session.label} #{session.short_tag}"
+
         def session_descriptor(session)
-          return session.label if session.terminalless?
+          return session_header(session) if session.terminalless?
 
           tty = session.tty.to_s.sub(%r{\A/dev/}, "")
-          tty.empty? ? session.label : "#{session.label} · #{tty}"
+          tty.empty? ? session_header(session) : "#{session_header(session)} · #{tty}"
         end
 
         def show_agent_context(chat_id, session)
@@ -1229,7 +1234,7 @@ module AgentsControl
 
           return say(chat_id, "The screen is empty, and no transcript was found.") unless transcript.exists?
 
-          sent = say_chunked(chat_id, "📄 #{session.label} (transcript)\n\n", transcript.render)
+          sent = say_chunked(chat_id, "📄 #{session_header(session)} (transcript)\n\n", transcript.render)
           sent.each { |msg| remember_reply(chat_id, msg, session) }
         end
 
@@ -1274,7 +1279,7 @@ module AgentsControl
 
           chunks.each_with_index.map do |chunk, i|
             content = code ? "```\n#{chunk}\n```" : chunk
-            prefix = i.zero? ? header : "↪️ #{i + 1}/#{chunks.size}\n\n"
+            prefix = i.zero? ? header : "↪️ #{i + 1}/#{chunks.size} · #{header.lines.first.to_s.strip}\n\n"
             say(chat_id, "#{prefix}#{content}", markup: i == chunks.size - 1 ? markup : nil)
           end
         end

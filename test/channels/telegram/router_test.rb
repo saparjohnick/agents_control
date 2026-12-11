@@ -998,6 +998,24 @@ module AgentsControl
 
         # Tapping a recent-file button sends exactly that path, the same
         # as typing /getfile PATH by hand.
+        def test_tabs_lists_all_tabs_with_short_tool_names
+          agy = Session.new(id: "AGY1", backend: :iterm2, tty: "/dev/ttys099",
+                            cwd: "/Users/devbox/projects/agents_control", agent: :antigravity)
+          claude = Session.new(id: "CL1", backend: :iterm2, tty: "/dev/ttys017",
+                               cwd: "/Users/devbox/projects/backend_api", agent: :claude_code)
+          router = Router.new(api: @api, registry: FakeMultiRegistry.new([agy, claude], RecordingBackend.new),
+                              store: @store, config: @config, passphrase: FakePassphrase.new(nil),
+                              reload_trigger: -> {}, attachment_queue: FakeAttachmentQueue.new)
+
+          router.handle(incoming("/tabs", chat_id: OWNER))
+          text = unescape_markdown(@api.last_text)
+
+          assert_includes text, "agy · agents_control · ttys099"
+          assert_includes text, "claude · backend_api · ttys017"
+          refute_includes text, "antigravity ·"
+          refute_includes text, "claude_code ·"
+        end
+
         def test_tapping_a_recent_file_button_sends_it
           file = File.join(@dir, "notes.txt")
           File.write(file, "hi")

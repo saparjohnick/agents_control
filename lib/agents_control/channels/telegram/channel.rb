@@ -76,9 +76,9 @@ module AgentsControl
 
         def chats = Array(@config.get("telegram.allowed_chat_ids", []))
 
-        # Headroom for the continuation marker ("↪️ 2/3\n\n"), which is
+        # Headroom for the continuation marker ("↪️ 2/3 · claude · dir #abcd\n\n"),
         # appended to a chunk after Chunker has already measured its length.
-        MARKER_HEADROOM = 20
+        MARKER_HEADROOM = 120
 
         # Buttons and the "message → session" link are attached to every
         # chunk: a reply can target any of them, not just the last one.
@@ -96,7 +96,7 @@ module AgentsControl
         # going out, or nil once there's nothing left to send.
         def send_chunks(chat_id, chunks, from, markup, event, question_id)
           (from...chunks.size).each do |i|
-            body = "#{continuation_marker(i, chunks.size)}#{chunks[i]}"
+            body = "#{continuation_marker(i, chunks.size, event)}#{chunks[i]}"
             sent = begin
               send_formatted(chat_id, body, i == chunks.size - 1 ? markup : nil)
             rescue Api::Unavailable
@@ -128,7 +128,12 @@ module AgentsControl
           end
         end
 
-        def continuation_marker(index, total) = index.zero? ? "" : "↪️ #{index + 1}/#{total}\n\n"
+        def continuation_marker(index, total, event = nil)
+          return "" if index.zero?
+
+          prefix = "↪️ #{index + 1}/#{total}"
+          event ? "#{prefix} · #{event_header(event)}\n\n" : "#{prefix}\n\n"
+        end
 
         # MarkdownV2 is strict: one incorrectly escaped period and
         # Telegram rejects the whole send, so there's a fallback to plain
@@ -161,7 +166,7 @@ module AgentsControl
           resolved_id = mapped_session_id(event)
           target = { "session_id" => resolved_id || event.session_id,
                      "question_id" => question_id, "cwd" => event.cwd, "label" => event.label,
-                     "from_agent" => true, "resolved" => !resolved_id.nil? }
+                     "agent" => event.agent.to_s, "from_agent" => true, "resolved" => !resolved_id.nil? }
           @store.put(target, ttl: REPLY_TARGET_TTL, key: "reply:#{chat_id}:#{id}")
           # Where a message sent without a reply goes — see the Router.
           @store.put(target, ttl: REPLY_TARGET_TTL, key: "last:#{chat_id}") unless downgrades_a_resolved_last?(chat_id, target)
@@ -188,7 +193,7 @@ module AgentsControl
         # progress, and the next reply-less message went to it instead.
         def remember_as_last(event, session)
           target = { "session_id" => session.id, "question_id" => nil, "cwd" => event.cwd,
-                     "label" => event.label, "from_agent" => true }
+                     "label" => event.label, "agent" => event.agent.to_s, "from_agent" => true }
 
           chats.each do |chat_id|
             @store.put(target, ttl: REPLY_TARGET_TTL, key: "last:#{chat_id}") unless @store.get("last:#{chat_id}")
@@ -209,13 +214,15 @@ module AgentsControl
         # with several agents it's clear which one a message belongs to
         # — especially when they work in the same directory and the
         # label is identical.
-        def tag(event) = "##{event.session_id.to_s.delete('-')[0, 4]}"
+        def tag(event) = "##{event.session_id.to_s.delete('-')[0, 4].downcase}"
+
+        def event_header(event) = "#{event.tool_label} · #{event.label} #{tag(event)}"
 
         def headline(event)
           case event.kind
-          when :error then "🔴 #{event.label} #{tag(event)}\n#{event.text}"
-          when :finished then "✅ #{event.label} #{tag(event)} — done"
-          else "🔔 #{event.label} #{tag(event)}\n#{event.summary}"
+          when :error then "🔴 #{event_header(event)}\n#{event.text}"
+          when :finished then "✅ #{event_header(event)} — done"
+          else "🔔 #{event_header(event)}\n#{event.summary}"
           end
         end
 
@@ -224,9 +231,9 @@ module AgentsControl
         def question_text(event)
           head = case event.kind
                  when :needs_permission
-                   "🔐 #{event.label} #{tag(event)} needs permission\n\n`#{event.summary}`"
+                   "🔐 #{event_header(event)} needs permission\n\n`#{event.summary}`"
                  else
-                   "❓ #{event.label} #{tag(event)} is waiting for a reply\n\n#{event.text.to_s}"
+                   "❓ #{event_header(event)} is waiting for a reply\n\n#{event.text.to_s}"
                  end
 
           "#{head}\n\n↩️ reply to this message to write to the agent"
@@ -297,7 +304,7 @@ module AgentsControl
         # routed there by Router#type_into_session, since there's no
         # pending question tied to this message for it to be mistaken for).
         def notify_ask_user_question(event)
-          text = "❓ #{event.label} #{tag(event)}\n\n```\n#{event.summary}\n```\n\n" \
+          text = "❓ #{event_header(event)}\n\n```\n#{event.summary}\n```\n\n" \
                  "↩️ reply to this message to answer in your own words"
 
           rows = option_rows(event)
@@ -323,7 +330,9 @@ module AgentsControl
         end
 
         def resolve_session(event)
-          matches = registry.refresh.agents.select { |s| s.cwd == event.cwd && !s.terminalless? }
+          matches = registry.refresh.agents.select do |s|
+            s.cwd == event.cwd && !s.terminalless? && s.agent == event.agent
+          end
           matches.size == 1 ? matches.first : nil
         end
 

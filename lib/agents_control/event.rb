@@ -60,6 +60,8 @@ module AgentsControl
       session_id.to_s[0, 8]
     end
 
+    def tool_label = Session::TOOL_NAMES.fetch(agent, agent.to_s)
+
     # Description of what the agent is about to do.
     def summary
       case kind

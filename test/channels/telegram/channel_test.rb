@@ -131,7 +131,26 @@ module AgentsControl
         def test_notification_carries_the_session_tag
           @channel.notify(event)
 
-          assert_match(/#\h{4}/, @api.last_text)
+          assert_match(/claude · flightlog #\h{4}/, unescape_markdown(@api.last_text))
+        end
+
+        def test_continuation_chunks_repeat_tool_directory_and_hash
+          @channel.notify(event(text: "word " * 2000))
+
+          assert_match(/\A↪️ 2\/\d+ · claude · flightlog #\h{4}/, unescape_markdown(@api.sent[1][:text]))
+        end
+
+        def test_remember_session_matches_same_agent_tool_when_claude_and_agy_share_cwd
+          claude_tab = Session.new(id: "C1", backend: :iterm2, tty: "/dev/ttys001",
+                                   cwd: Fixtures::CWD, agent: :claude_code)
+          agy_tab = Session.new(id: "A1", backend: :iterm2, tty: "/dev/ttys002",
+                                cwd: Fixtures::CWD, agent: :antigravity)
+          channel = channel_with_registry(FakeRegistry.new([claude_tab, agy_tab]))
+
+          agy_event = Agents::Antigravity.new.to_event(Fixtures::AGY_HOOK_SESSION_START)
+          channel.remember_session(agy_event)
+
+          assert_equal "A1", @store.get("agent_session:#{agy_event.session_id}")
         end
 
         # ── session routing ────────────────────────────────────────────────
@@ -253,7 +272,7 @@ module AgentsControl
         end
 
         def test_remember_session_caches_hook_transcript_path_for_the_terminal_session
-          channel = channel_with_registry(FakeRegistry.new([agent_session("S1")]))
+          channel = channel_with_registry(FakeRegistry.new([agent_session("S1", agent: :antigravity)]))
           event = Agents::Antigravity.new.to_event(Fixtures::AGY_HOOK_SESSION_START)
 
           channel.remember_session(event)
@@ -492,9 +511,9 @@ module AgentsControl
           Channel.new(api: @api, store: @store, config: @config, registry: registry)
         end
 
-        def agent_session(id)
+        def agent_session(id, agent: :claude_code)
           Session.new(id: id, backend: :iterm2, tty: "/dev/ttys0#{id[-1]}",
-                     cwd: Fixtures::CWD, agent: :claude_code)
+                     cwd: Fixtures::CWD, agent: agent)
         end
 
         class FakeRegistry

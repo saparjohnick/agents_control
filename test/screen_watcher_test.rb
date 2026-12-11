@@ -344,6 +344,30 @@ module AgentsControl
       assert_empty @api.sent
     end
 
+    # The bottom status bar always shows "esc to cancel" while agy is busy
+    # streaming — only a genuine card with "↑/↓ Navigate" should trigger.
+    def test_antigravity_streaming_list_with_status_bar_esc_to_cancel_does_not_trigger
+      streaming = <<~SCREEN
+        ● Reading files...
+        > 1. Checking step one
+          2. Checking step two
+        ────────────────────────────────────────────────────────────────────────
+        esc to cancel                               auto · Gemini 4 Hydrogen · high
+      SCREEN
+      agy = session(agent: :antigravity)
+
+      watcher_with(FakeBackend.new(streaming), session: agy).tick
+
+      assert_empty @api.sent
+    end
+
+    def test_antigravity_card_header_includes_tool_directory_and_hash
+      agy = session(agent: :antigravity)
+      watcher_with(FakeBackend.new(AGY_COMMAND_CARD), session: agy).tick
+
+      assert_includes @api.last_text, "agy · probe #s1"
+    end
+
     def test_antigravity_card_deduplicates_and_remembers_reply_target
       agy = session(agent: :antigravity)
       watcher = watcher_with(FakeBackend.new(AGY_COMMAND_CARD), session: agy)

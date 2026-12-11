@@ -215,10 +215,9 @@ module AgentsControl
     end
 
     def describe(session)
-      agent = session.agent ? session.agent.to_s : (session.foreground_command || "—")
       place = session.terminalless? ? "vscode" : session.tty.to_s.sub(%r{\A/dev/}, "")
 
-      "#{agent} · #{session.label} · #{place}"
+      "#{session.tool_label} · #{session.label} · #{place}"
     end
 
     def status

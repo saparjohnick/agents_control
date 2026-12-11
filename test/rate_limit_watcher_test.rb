@@ -82,6 +82,25 @@ module AgentsControl
       assert_empty @api.sent
     end
 
+    def test_ignores_prose_diffs_and_quoted_text_mentioning_limits_and_resets
+      false_positives = <<~TEXT
+        Extend RateLimitWatcher for Antigravity limits and reset handling
+        + RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 167h34m54s.
+        # quota reached · Resets in 4h 30m
+        assert_includes msg, "quota reached ... Resets in 167h34m54s"
+      TEXT
+
+      build(false_positives).tick
+
+      assert_empty @api.sent
+    end
+
+    def test_limit_notification_header_includes_tool_directory_and_hash
+      build("5-hour limit reached - resets 3pm (UTC)").tick
+
+      assert_includes @api.last_text, "claude · tmp #s1"
+    end
+
     # ── rolling over midnight and over a year ────────────────────────────
 
     # "3pm" already passed today — a bare time of day gone into the past
