@@ -27,7 +27,7 @@ module AgentsControl
     # Antigravity CLI Ask-tier cards use an ASCII `>` cursor on `1.` and
     # an explicit navigation/cancel footer underneath.
     AGY_CURSOR_OPTION = /^\s*>\s*1\.\s+(.+?)\s*$/
-    AGY_CARD_FOOTER = %r{↑/↓ Navigate}i
+    AGY_CARD_FOOTER = %r{↑/↓|enter to (?:select|confirm)|arrow keys}i
     AGY_TRUST_FOOTER = %r{↑/↓ Navigate.*enter Confirm}i
     AGY_UNNUMBERED_CURSOR = /^\s*>\s+(?!\d+\.)(.+?)\s*$/
     HORIZONTAL_RULE = /^\s*[─━\-]{4,}\s*$/

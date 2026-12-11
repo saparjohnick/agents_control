@@ -57,6 +57,23 @@ module AgentsControl
       assert_equal "A: First?\n1. Yes — \n\nB: Second?\n1. No — ", event.summary
     end
 
+    def test_antigravity_ask_question_summary_handles_string_options_without_header
+      event = Event.new(
+        kind: :needs_permission,
+        agent: :antigravity,
+        session_id: "s1",
+        tool_name: "ask_question",
+        tool_input: {
+          "questions" => [
+            { "question" => "Pick one?", "options" => %w[Fast Safe Other] }
+          ]
+        }
+      )
+
+      assert event.ask_user_question?
+      assert_equal "Pick one?\n1. Fast\n2. Safe\n3. Other", event.summary
+    end
+
     def test_ask_user_question_with_missing_questions_does_not_raise
       event = permission_event(tool_name: "AskUserQuestion", tool_input: {})
 

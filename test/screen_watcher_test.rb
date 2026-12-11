@@ -361,6 +361,25 @@ module AgentsControl
       assert_empty @api.sent
     end
 
+    def test_antigravity_three_option_card_with_enter_to_select_footer_triggers
+      card = <<~SCREEN
+        Choose how to proceed:
+
+        > 1. Keep current config
+          2. Reset to defaults
+          3. Skip this step
+
+        Enter to select · Esc to cancel
+      SCREEN
+      agy = session(agent: :antigravity)
+
+      watcher_with(FakeBackend.new(card), session: agy).tick
+
+      rows = @api.sent.last[:markup][:inline_keyboard]
+      assert_equal ["1. Keep current config", "2. Reset to defaults", "3. Skip this step"],
+                   rows.flatten.map { |b| b[:text] }
+    end
+
     def test_antigravity_card_header_includes_tool_directory_and_hash
       agy = session(agent: :antigravity)
       watcher_with(FakeBackend.new(AGY_COMMAND_CARD), session: agy).tick

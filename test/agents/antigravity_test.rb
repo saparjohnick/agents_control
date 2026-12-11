@@ -34,9 +34,31 @@ module AgentsControl
       end
 
       # PreToolUse fires on every tool call (not only permission prompts);
-      # returning nil lets Relay defer to Antigravity without spamming Telegram.
+      # returning nil lets Relay defer to Antigravity without spamming Telegram,
+      # except for ask_question which Dispatcher delivers immediately.
       def test_pre_tool_use_is_ignored_so_tool_calls_do_not_spam_telegram
         assert_nil @agent.to_event(Fixtures::AGY_HOOK_PRE_TOOL_USE)
+      end
+
+      def test_pre_tool_use_ask_question_maps_to_ask_user_question_event
+        payload = Fixtures::AGY_HOOK_PRE_TOOL_USE.merge(
+          "toolCall" => {
+            "name" => "ask_question",
+            "args" => {
+              "questions" => [
+                { "question" => "Which approach?", "options" => ["Option A", "Option B", "Option C"],
+                  "is_multi_select" => false }
+              ]
+            }
+          }
+        )
+
+        event = @agent.to_event(payload)
+
+        assert_equal :needs_permission, event.kind
+        assert_equal "ask_question", event.tool_name
+        assert event.ask_user_question?
+        assert_equal "Which approach?\n1. Option A\n2. Option B\n3. Option C", event.summary
       end
 
       def test_post_tool_use_with_error_maps_to_error_and_clean_call_is_ignored

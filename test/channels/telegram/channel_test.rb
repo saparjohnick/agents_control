@@ -386,6 +386,34 @@ module AgentsControl
           refute_includes labels, "2. Something else"
         end
 
+        def test_antigravity_ask_question_offers_string_option_buttons_and_skips_open_ended
+          agy = Session.new(id: "A1", backend: :iterm2, tty: "/dev/ttys019",
+                            title: "work", cwd: "/tmp/proj", agent: :antigravity)
+          channel = channel_with_registry(FakeRegistry.new([agy]))
+          event = Event.new(
+            kind: :needs_permission,
+            agent: :antigravity,
+            session_id: "conv-1",
+            cwd: "/tmp/proj",
+            tool_name: "ask_question",
+            tool_input: {
+              "questions" => [
+                { "question" => "Which approach?",
+                  "options" => %w[Fast Safe Thorough Other] }
+              ]
+            }
+          )
+
+          channel.notify(event)
+
+          labels = @api.sent.last[:markup][:inline_keyboard].flatten.map { |b| b[:text] }
+
+          assert_includes labels, "1. Fast"
+          assert_includes labels, "2. Safe"
+          assert_includes labels, "3. Thorough"
+          refute_includes labels, "4. Other"
+        end
+
         # More than one question at once — we don't know whether the
         # terminal expects them answered one at a time or needs a final
         # submit, so no option buttons are offered rather than guessing.

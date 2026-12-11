@@ -348,14 +348,19 @@ module AgentsControl
           Array(question["options"]).each_with_index.filter_map do |option, index|
             next if open_ended?(option)
 
-            [{ text: "#{index + 1}. #{option['label']}"[0, 60],
+            [{ text: "#{index + 1}. #{option_label(option)}"[0, 60],
                callback_data: @store.put({ "action" => "ask_question_choice",
                                            "session_id" => session.id, "choice" => index + 1 },
                                          ttl: ttl) }]
           end
         end
 
-        def open_ended?(option) = "#{option['label']} #{option['description']}".match?(OPEN_ENDED_OPTION)
+        def option_label(option) = option.is_a?(Hash) ? option["label"].to_s : option.to_s
+
+        def open_ended?(option)
+          text = option.is_a?(Hash) ? "#{option['label']} #{option['description']}" : option.to_s
+          text.match?(OPEN_ENDED_OPTION)
+        end
       end
     end
   end

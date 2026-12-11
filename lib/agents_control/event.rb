@@ -45,11 +45,12 @@ module AgentsControl
     # Does a human need to weigh in. Everything else is background info.
     def question? = %i[needs_permission needs_input].include?(kind)
 
-    # AskUserQuestion is structurally a permission request (it goes
-    # through the same PermissionRequest hook as any tool call), but
-    # answering it means picking one of its listed options — allow/deny
-    # doesn't apply, and neither does the usual reply-becomes-hook-response path.
-    def ask_user_question? = tool_name == "AskUserQuestion"
+    ASK_USER_QUESTION_TOOLS = %w[AskUserQuestion ask_question].freeze
+
+    # AskUserQuestion / ask_question are questions with options rather
+    # than permission prompts — answering means picking a listed option,
+    # and Dispatcher delivers them immediately without blocking the hook.
+    def ask_user_question? = ASK_USER_QUESTION_TOOLS.include?(tool_name)
 
     # Short name of where this is happening. The full path in a
     # notification only gets in the way — what matters in a list is
@@ -104,13 +105,21 @@ module AgentsControl
     end
 
     def describe_question(question)
-      lines = ["#{question['header']}: #{question['question']}"]
+      header = question["header"].to_s.strip
+      prompt = question["question"].to_s
+      lines = [header.empty? ? prompt : "#{header}: #{prompt}"]
 
       Array(question["options"]).each_with_index do |option, index|
-        lines << "#{index + 1}. #{option['label']} — #{option['description']}"
+        lines << format_option(index + 1, option)
       end
 
       lines.join("\n")
+    end
+
+    def format_option(number, option)
+      return "#{number}. #{option}" unless option.is_a?(Hash)
+
+      "#{number}. #{option['label']} — #{option['description']}"
     end
   end
 end

@@ -57,6 +57,7 @@ module AgentsControl
       def to_event(payload)
         case payload["hookEventName"]
         when "SessionStart" then build(payload, :started)
+        when "PreToolUse" then pre_tool_event(payload)
         when "PostToolUse" then post_tool_event(payload)
         when "Stop" then stop_event(payload)
         end
@@ -111,10 +112,18 @@ module AgentsControl
       end
 
       # PreToolUse fires for every tool call (including read_file / grep_search /
-      # auto-approved edits), unlike Claude Code's PermissionRequest. Returning
-      # nil here stops Telegram from spamming intermediate tool steps while agy
-      # is still working; real Ask-tier prompts in the terminal are caught by
-      # ScreenWatcher instead.
+      # auto-approved edits), unlike Claude Code's PermissionRequest. Most tool
+      # calls are ignored to avoid Telegram chunk spam; ask_question is the one
+      # exception because Dispatcher forwards it immediately with clickable
+      # option buttons without blocking the hook.
+      def pre_tool_event(payload)
+        return nil unless payload.dig("toolCall", "name") == "ask_question"
+
+        build(payload, :needs_permission,
+              tool_name: "ask_question",
+              tool_input: payload.dig("toolCall", "args") || {})
+      end
+
       def post_tool_event(payload)
         error = payload["error"].to_s.strip
         return nil if error.empty?
