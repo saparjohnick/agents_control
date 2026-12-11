@@ -57,7 +57,6 @@ module AgentsControl
       def to_event(payload)
         case payload["hookEventName"]
         when "SessionStart" then build(payload, :started)
-        when "PreToolUse" then pre_tool_event(payload)
         when "PostToolUse" then post_tool_event(payload)
         when "Stop" then stop_event(payload)
         end
@@ -111,15 +110,11 @@ module AgentsControl
         )
       end
 
-      def pre_tool_event(payload)
-        tool_name = payload.dig("toolCall", "name").to_s
-        return nil if tool_name.empty? || INTERNAL_TOOLS.include?(tool_name)
-
-        build(payload, :needs_permission,
-              tool_name: tool_name,
-              tool_input: payload.dig("toolCall", "args") || {})
-      end
-
+      # PreToolUse fires for every tool call (including read_file / grep_search /
+      # auto-approved edits), unlike Claude Code's PermissionRequest. Returning
+      # nil here stops Telegram from spamming intermediate tool steps while agy
+      # is still working; real Ask-tier prompts in the terminal are caught by
+      # ScreenWatcher instead.
       def post_tool_event(payload)
         error = payload["error"].to_s.strip
         return nil if error.empty?
@@ -132,6 +127,7 @@ module AgentsControl
       def stop_event(payload)
         return nil if payload["continuationActive"]
         return nil if payload["terminationReason"] == "USER_CANCELED"
+        return nil if subagent_event?(payload)
 
         error = payload["error"].to_s.strip
         if !error.empty? || payload["terminationReason"] == "ERROR"
@@ -141,6 +137,11 @@ module AgentsControl
         return nil if payload["fullyIdle"] == false
 
         build(payload, :needs_input, text: last_assistant_text(payload["transcriptPath"]))
+      end
+
+      def subagent_event?(payload)
+        root = payload["rootConversationId"].to_s
+        !root.empty? && root != payload["conversationId"].to_s
       end
 
       def last_assistant_text(path)

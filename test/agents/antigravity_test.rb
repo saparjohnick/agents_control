@@ -33,19 +33,10 @@ module AgentsControl
         assert_equal Fixtures::AGY_TRANSCRIPT, event.transcript_path
       end
 
-      def test_pre_tool_use_carries_tool_name_and_args
-        event = @agent.to_event(Fixtures::AGY_HOOK_PRE_TOOL_USE)
-
-        assert_equal :needs_permission, event.kind
-        assert_equal "run_command", event.tool_name
-        assert_equal "bundle exec rake test", event.tool_input["CommandLine"]
-        assert_equal "run_command: bundle exec rake test", event.summary
-      end
-
-      def test_internal_plan_tools_are_ignored_in_pre_tool_use
-        payload = Fixtures.agy_hook("PreToolUse", "toolCall" => { "name" => "exit_plan_mode", "args" => {} })
-
-        assert_nil @agent.to_event(payload)
+      # PreToolUse fires on every tool call (not only permission prompts);
+      # returning nil lets Relay defer to Antigravity without spamming Telegram.
+      def test_pre_tool_use_is_ignored_so_tool_calls_do_not_spam_telegram
+        assert_nil @agent.to_event(Fixtures::AGY_HOOK_PRE_TOOL_USE)
       end
 
       def test_post_tool_use_with_error_maps_to_error_and_clean_call_is_ignored
@@ -71,9 +62,10 @@ module AgentsControl
         assert_nil @agent.to_event(Fixtures::AGY_HOOK_STOP_ACTIVE)
       end
 
-      def test_stop_ignores_partial_idle_and_user_canceled
+      def test_stop_ignores_partial_idle_user_canceled_and_subagent_stops
         assert_nil @agent.to_event(Fixtures::AGY_HOOK_STOP.merge("fullyIdle" => false))
         assert_nil @agent.to_event(Fixtures::AGY_HOOK_STOP.merge("terminationReason" => "USER_CANCELED"))
+        assert_nil @agent.to_event(Fixtures::AGY_HOOK_STOP.merge("rootConversationId" => "parent-id"))
       end
 
       def test_stop_with_error_maps_to_error
@@ -90,13 +82,15 @@ module AgentsControl
       # ── building responses ────────────────────────────────────────────
 
       def test_pre_tool_use_allow_maps_to_auto_approve
-        event = @agent.to_event(Fixtures::AGY_HOOK_PRE_TOOL_USE)
+        event = Event.new(kind: :needs_permission, agent: :antigravity,
+                          session_id: Fixtures::AGY_CONVERSATION_ID, raw: Fixtures::AGY_HOOK_PRE_TOOL_USE)
 
         assert_equal({ "decision" => "auto_approve" }, @agent.to_response(event, Reply.allow))
       end
 
       def test_pre_tool_use_deny_and_silence_deny_execution
-        event = @agent.to_event(Fixtures::AGY_HOOK_PRE_TOOL_USE)
+        event = Event.new(kind: :needs_permission, agent: :antigravity,
+                          session_id: Fixtures::AGY_CONVERSATION_ID, raw: Fixtures::AGY_HOOK_PRE_TOOL_USE)
 
         assert_equal "deny", @agent.to_response(event, Reply.deny)["decision"]
         assert_equal "deny", @agent.to_response(event, Reply.none)["decision"]
