@@ -61,13 +61,15 @@ module AgentsControl
         assert_equal "Which approach?\n1. Option A\n2. Option B\n3. Option C", event.summary
       end
 
-      def test_post_tool_use_with_error_maps_to_error_and_clean_call_is_ignored
-        error_event = @agent.to_event(Fixtures::AGY_HOOK_POST_TOOL_USE_ERROR)
-        clean_event = @agent.to_event(Fixtures::AGY_HOOK_POST_TOOL_USE_ERROR.merge("error" => ""))
+      def test_post_tool_use_and_subagent_events_are_ignored
+        assert_nil @agent.to_event(Fixtures::AGY_HOOK_POST_TOOL_USE_ERROR)
+        assert_nil @agent.to_event(Fixtures::AGY_HOOK_SESSION_START.merge("rootConversationId" => "parent-id"))
 
-        assert_equal :error, error_event.kind
-        assert_equal "run_command: exit status 1", error_event.text
-        assert_nil clean_event
+        ask = Fixtures::AGY_HOOK_PRE_TOOL_USE.merge(
+          "rootConversationId" => "parent-id",
+          "toolCall" => { "name" => "ask_question", "args" => { "questions" => [] } }
+        )
+        assert_nil @agent.to_event(ask)
       end
 
       def test_stop_reads_last_assistant_text_from_transcript
@@ -141,7 +143,7 @@ module AgentsControl
         entry = hooks[Antigravity::HOOK_NAME]
 
         assert_equal Antigravity::EVENTS.sort, entry.keys.sort
-        assert_equal "*", entry["PreToolUse"].first["matcher"]
+        assert_equal "ask_question", entry["PreToolUse"].first["matcher"]
         assert_equal 960, entry["Stop"].first["timeout"]
         assert_equal "600", format("%o", File.stat(@hooks_path).mode & 0o777)
         assert_predicate @agent, :installed?
@@ -186,6 +188,22 @@ module AgentsControl
         @agent.uninstall!
 
         assert_equal before, JSON.parse(File.read(@hooks_path))
+      end
+
+      def test_uninstall_preserves_empty_foreign_entries_and_removes_legacy_post_tool_use
+        legacy = "/usr/bin/ruby /opt/exe/agents_control internal-hook-relay"
+        File.write(@hooks_path, JSON.generate({
+          "other-plugin" => { "enabled" => false, "Stop" => [] },
+          Antigravity::HOOK_NAME => {
+            "PostToolUse" => [{ "matcher" => "*", "hooks" => [{ "type" => "command", "command" => legacy }] }]
+          }
+        }))
+
+        @agent.uninstall!
+        hooks = JSON.parse(File.read(@hooks_path))
+
+        assert_equal({ "enabled" => false, "Stop" => [] }, hooks["other-plugin"])
+        refute hooks.key?(Antigravity::HOOK_NAME)
       end
 
       # Recognizing by command shape rather than a marker ensures repeated

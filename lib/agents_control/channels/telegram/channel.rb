@@ -197,7 +197,7 @@ module AgentsControl
                      "label" => event.label, "agent" => event.agent.to_s, "from_agent" => true }
 
           chats.each do |chat_id|
-            @store.put(target, ttl: REPLY_TARGET_TTL, key: "last:#{chat_id}") unless @store.get("last:#{chat_id}")
+            @store.put_if_absent(target, ttl: REPLY_TARGET_TTL, key: "last:#{chat_id}")
           end
         end
 
@@ -338,10 +338,13 @@ module AgentsControl
           questions = Array(event.tool_input.is_a?(Hash) ? event.tool_input["questions"] : nil)
           return [] unless questions.size == 1
 
+          question = questions.first
+          return [] if question.is_a?(Hash) && (question["is_multi_select"] || question["multiSelect"])
+
           session = resolve_session(event)
           return [] unless session
 
-          option_buttons(session, questions.first)
+          option_buttons(session, question)
         end
 
         def resolve_session(event)

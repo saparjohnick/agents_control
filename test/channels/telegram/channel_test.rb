@@ -439,6 +439,30 @@ module AgentsControl
           refute_includes labels, "4. Other"
         end
 
+        def test_multi_select_question_gets_no_option_buttons
+          agy = Session.new(id: "A1", backend: :iterm2, tty: "/dev/ttys019",
+                            title: "work", cwd: "/tmp/proj", agent: :antigravity)
+          channel = channel_with_registry(FakeRegistry.new([agy]))
+          event = Event.new(
+            kind: :needs_permission,
+            agent: :antigravity,
+            session_id: "conv-1",
+            cwd: "/tmp/proj",
+            tool_name: "ask_question",
+            tool_input: {
+              "questions" => [
+                { "question" => "Select features?", "is_multi_select" => true,
+                  "options" => %w[Auth Billing] }
+              ]
+            }
+          )
+
+          channel.notify(event)
+
+          rows = @api.sent.last[:markup][:inline_keyboard]
+          refute(rows.flatten.any? { |b| b[:text].start_with?("1.") })
+        end
+
         # More than one question at once — we don't know whether the
         # terminal expects them answered one at a time or needs a final
         # submit, so no option buttons are offered rather than guessing.

@@ -15,9 +15,9 @@ module AgentsControl
     class Antigravity < Base
       HOOK_NAME = "agents_control"
       RELAY_SUBCOMMAND = "internal-hook-relay"
-      EVENTS = %w[SessionStart PreToolUse PostToolUse Stop].freeze
+      EVENTS = %w[SessionStart PreToolUse Stop].freeze
+      CLEANUP_EVENTS = (EVENTS + %w[PostToolUse]).freeze
       GROUPED_EVENTS = %w[PreToolUse PostToolUse].freeze
-      INTERNAL_TOOLS = %w[exit_plan_mode enter_plan_mode update_steps].freeze
 
       def self.hooks_path
         base = ENV["ANTIGRAVITY_CONFIG_DIR"] || File.expand_path("~/.gemini/config")
@@ -55,10 +55,11 @@ module AgentsControl
       def capabilities = %i[push blocking_reply]
 
       def to_event(payload)
+        return nil if subagent_event?(payload)
+
         case payload["hookEventName"]
         when "SessionStart" then build(payload, :started)
         when "PreToolUse" then pre_tool_event(payload)
-        when "PostToolUse" then post_tool_event(payload)
         when "Stop" then stop_event(payload)
         end
       end
@@ -103,7 +104,7 @@ module AgentsControl
           kind: kind,
           agent: key,
           session_id: payload["conversationId"],
-          cwd: Array(payload["workspacePaths"]).first || payload["cwd"],
+          cwd: Array(payload["workspacePaths"]).find { |p| !p.to_s.empty? } || payload["cwd"],
           transcript_path: payload["transcriptPath"],
           text: text,
           raw: payload,
@@ -111,11 +112,10 @@ module AgentsControl
         )
       end
 
-      # PreToolUse fires for every tool call (including read_file / grep_search /
-      # auto-approved edits), unlike Claude Code's PermissionRequest. Most tool
-      # calls are ignored to avoid Telegram chunk spam; ask_question is the one
-      # exception because Dispatcher forwards it immediately with clickable
-      # option buttons without blocking the hook.
+      # PreToolUse fires for every tool call, unlike Claude Code's PermissionRequest.
+      # Only ask_question is subscribed/forwarded here so normal tools run without
+      # spawning a relay subprocess on every safe read/edit; Ask-tier terminal
+      # permission cards are caught by ScreenWatcher.
       def pre_tool_event(payload)
         return nil unless payload.dig("toolCall", "name") == "ask_question"
 
@@ -124,19 +124,9 @@ module AgentsControl
               tool_input: payload.dig("toolCall", "args") || {})
       end
 
-      def post_tool_event(payload)
-        error = payload["error"].to_s.strip
-        return nil if error.empty?
-
-        tool_name = payload.dig("toolCall", "name")
-        text = tool_name ? "#{tool_name}: #{error}" : error
-        build(payload, :error, text: text)
-      end
-
       def stop_event(payload)
         return nil if payload["continuationActive"]
         return nil if payload["terminationReason"] == "USER_CANCELED"
-        return nil if subagent_event?(payload)
 
         error = payload["error"].to_s.strip
         if !error.empty? || payload["terminationReason"] == "ERROR"
@@ -180,8 +170,7 @@ module AgentsControl
       def build_hook_spec(handler)
         {
           "SessionStart" => [handler.dup],
-          "PreToolUse" => [{ "matcher" => "*", "hooks" => [handler.dup] }],
-          "PostToolUse" => [{ "matcher" => "*", "hooks" => [handler.dup] }],
+          "PreToolUse" => [{ "matcher" => "ask_question", "hooks" => [handler.dup] }],
           "Stop" => [handler.dup]
         }
       end
@@ -190,34 +179,47 @@ module AgentsControl
         hooks.each_with_object({}) do |(name, entry), cleaned|
           next cleaned[name] = entry unless entry.is_a?(Hash)
 
-          updated = strip_entry(entry)
-          cleaned[name] = updated unless updated.except("enabled").empty?
+          updated, removed = strip_entry(entry)
+          cleaned[name] = updated unless removed && updated.except("enabled").empty?
         end
       end
 
       def strip_entry(entry)
-        entry.each_with_object({}) do |(event, list), kept|
-          unless EVENTS.include?(event) && list.is_a?(Array)
+        entry_removed = false
+        cleaned = entry.each_with_object({}) do |(event, list), kept|
+          unless CLEANUP_EVENTS.include?(event) && list.is_a?(Array)
             kept[event] = list
             next
           end
 
-          remaining = GROUPED_EVENTS.include?(event) ? strip_grouped(list) : strip_flat(list)
-          kept[event] = remaining unless remaining.empty?
+          remaining, removed = GROUPED_EVENTS.include?(event) ? strip_grouped(list) : strip_flat(list)
+          entry_removed ||= removed
+          kept[event] = remaining unless removed && remaining.empty?
         end
+        [cleaned, entry_removed]
       end
 
       def strip_grouped(groups)
-        groups.filter_map do |group|
+        any_removed = false
+        cleaned = groups.filter_map do |group|
           next group unless group.is_a?(Hash)
 
-          remaining = Array(group["hooks"]).reject { |hook| self.class.ours_hook?(hook) }
-          remaining.empty? ? nil : group.merge("hooks" => remaining)
+          hooks = Array(group["hooks"])
+          remaining = hooks.reject { |hook| self.class.ours_hook?(hook) }
+          removed = remaining.size < hooks.size
+          any_removed ||= removed
+          if removed && remaining.empty?
+            nil
+          else
+            removed ? group.merge("hooks" => remaining) : group
+          end
         end
+        [cleaned, any_removed]
       end
 
       def strip_flat(handlers)
-        handlers.reject { |hook| self.class.ours_hook?(hook) }
+        remaining = handlers.reject { |hook| self.class.ours_hook?(hook) }
+        [remaining, remaining.size < handlers.size]
       end
 
       def event_has_ours?(list, event)
