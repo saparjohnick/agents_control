@@ -3,6 +3,27 @@
 Newest first. While the major is 0, a minor bump may change behaviour —
 entries say so where it does.
 
+## 0.7.0 — 2026-12-13
+
+### Added
+
+- **Native Antigravity and Codex plugin manifests** (`.antigravity-plugin/plugin.json`,
+  `.codex-plugin/plugin.json`) alongside the existing `.claude-plugin/`, and a
+  mirrored setup skill under `.agents/skills/agents-control-setup/SKILL.md` for
+  open Agent Skills compatibility.
+- **`rake version:sync`** keeps every plugin manifest's version in lockstep
+  with `lib/agents_control/version.rb` via a targeted regex substitution, so a
+  bump never leaves one manifest behind; `rake ship` runs it automatically as
+  part of a full release (tests, manifest sync, tag/push, gem build, GitHub
+  release, Claude Code marketplace tag, then the gem push last since it's the
+  one step waiting on a human's OTP).
+- **Chosen icon and mascot artwork** (`assets/icon.png`, `assets/mascot.jpg`),
+  wired into the Antigravity/Codex plugin manifests and shown in `README.md`.
+- **Built-in Telegram bot avatars** (`assets/icon.jpg`, `assets/mascot.jpg`)
+  selectable during `agents_control setup` or from Telegram via `/avatar`,
+  using `Api#send_photo` to preview and `Api#set_my_profile_photo`
+  (Telegram's `InputProfilePhotoStatic` multipart format) to apply.
+
 ## 0.6.0 — 2026-12-13
 
 ### Added
@@ -27,9 +48,6 @@ entries say so where it does.
 - **Unified `tool · dir #hash` headers** across `/tabs`, Telegram
   notifications, continuation chunks, `ScreenWatcher`, `RateLimitWatcher`, and
   `📄 context` transcript views.
-- **Built-in Telegram bot avatars** (`assets/icon.jpg`, `assets/mascot.jpg`)
-  selectable during `agents_control setup` or from Telegram via `/avatar`
-  using `setMyProfilePhoto`.
 - **`Doctor` now checks both `claude` and `agy` binaries and hook status.**
 
 ### Changed

@@ -1,6 +1,6 @@
 {
   "name": "agents-control",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Remote-control iTerm2/tmux terminals and AI coding agents (Claude Code, Antigravity CLI, Codex) from Telegram with Keychain-backed secrets and loopback-only hooks.",
   "author": {
     "name": "Sapar Kurmanov",
