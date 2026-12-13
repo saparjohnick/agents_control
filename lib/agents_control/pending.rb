@@ -12,7 +12,7 @@ module AgentsControl
   # error, treats it as "no decision," and continues on its own. There's
   # nothing to restore after a restart — nobody's left waiting.
   class Pending
-    Question = Struct.new(:id, :event, :queue, :asked_at, keyword_init: true)
+    Question = Struct.new(:id, :event, :asked_at, :mutex, :cv, :reply, :answered, keyword_init: true)
 
     def initialize
       @questions = {}
@@ -31,7 +31,7 @@ module AgentsControl
 
       begin
         yield(question.id) if block_given?
-        question.queue.pop(timeout: timeout) || Reply.none
+        wait_for_answer(question, timeout)
       ensure
         forget(question.id)
       end
@@ -41,7 +41,13 @@ module AgentsControl
       question = @mutex.synchronize { @questions[id] }
       return false unless question
 
-      question.queue.push(reply)
+      question.mutex.synchronize do
+        return false if question.answered
+
+        question.reply = reply
+        question.answered = true
+        question.cv.signal
+      end
       true
     end
 
@@ -53,12 +59,29 @@ module AgentsControl
 
     private
 
+    def wait_for_answer(question, timeout)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout.to_f
+
+      question.mutex.synchronize do
+        until question.answered
+          remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          break unless remaining.positive?
+
+          question.cv.wait(question.mutex, remaining)
+        end
+
+        question.reply || Reply.none
+      end
+    end
+
     def register(event)
       question = Question.new(
         id: SecureRandom.alphanumeric(8).downcase,
         event: event,
-        queue: Thread::Queue.new,
-        asked_at: Time.now
+        asked_at: Time.now,
+        mutex: Mutex.new,
+        cv: ConditionVariable.new,
+        answered: false
       )
 
       @mutex.synchronize { @questions[question.id] = question }

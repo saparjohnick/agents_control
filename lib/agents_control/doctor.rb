@@ -75,7 +75,7 @@ module AgentsControl
     # can sit ahead of the real Ruby there.
     def ruby_check
       running = RbConfig.ruby
-      return fail("Ruby", "#{RUBY_VERSION} — needs 3.2+", "update the interpreter") if RUBY_VERSION < "3.2"
+      return fail("Ruby", "#{RUBY_VERSION} — needs 3.1+", "update the interpreter") if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("3.1")
 
       found = Which.find("ruby")
       shadow = found && found != running && !working_ruby?(found)
@@ -126,10 +126,13 @@ module AgentsControl
     end
 
     def agent_binary_check
-      path = Which.find("claude")
-      return warn("Claude Code", "binary not found", "needed for rate-limit anchors") unless path
+      found = [["Claude Code", "claude"], ["Antigravity CLI", "agy"]].filter_map do |label, bin|
+        path = Which.find(bin)
+        "#{label} (#{path})" if path
+      end
+      return warn("Agents", "neither claude nor agy found in PATH", "needed for rate-limit anchors") if found.empty?
 
-      ok("Claude Code", path)
+      ok("Agents", found.join(", "))
     end
 
     def token_check
@@ -229,8 +232,8 @@ module AgentsControl
     end
 
     def hooks_check
-      agent = Agents::ClaudeCode.new
-      return ok("Hooks", "connected") if agent.installed?
+      connected = [Agents::ClaudeCode.new, Agents::Antigravity.new].select(&:installed?).map(&:key)
+      return ok("Hooks", "connected (#{connected.join(', ')})") unless connected.empty?
 
       # Not an error: the daemon connects them itself on start and
       # removes them on stop, or the agent would complain about an

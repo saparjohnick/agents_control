@@ -78,6 +78,12 @@ module AgentsControl
       refute_predicate check, :failed?
     end
 
+    def test_ruby_check_passes_on_supported_version
+      check = run_checks.find { |c| c.name == "Ruby" }
+
+      refute_predicate check, :failed?
+    end
+
     def test_anchors_report_the_next_run_when_enabled
       config = Config.new({
                             "telegram" => { "allowed_chat_ids" => [42] },
