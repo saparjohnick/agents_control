@@ -123,6 +123,7 @@ Bot commands:
 | `/new [directory]` | create a tab |
 | `/away` | intercept agent questions |
 | `/settings` | interactive settings menu |
+| `/avatar` | preview and set a built-in Telegram bot avatar |
 | `/reload` | restart daemon into updated code |
 | `/status` | current status |
 | `/help` | command list |

@@ -29,7 +29,7 @@ Gem::Specification.new do |spec|
 
   # git ls-files is deliberately not used here: the gem must build even
   # in a fresh directory with no commits.
-  spec.files = Dir.glob("{lib,exe}/**/*", File::FNM_DOTMATCH)
+  spec.files = Dir.glob("{lib,exe,assets}/**/*", File::FNM_DOTMATCH)
                   .select { |f| File.file?(f) } +
                %w[README.md LICENSE].select { |f| File.exist?(f) }
 

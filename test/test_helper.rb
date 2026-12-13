@@ -180,7 +180,7 @@ module AgentsControl
 
   # A Telegram client with no Telegram: remembers what was sent.
   class FakeApi
-    attr_reader :sent, :answered, :deleted, :documents
+    attr_reader :sent, :answered, :deleted, :documents, :photos, :profile_photos
     attr_accessor :fail_markdown_once, :fail_send_document_once
 
     def initialize
@@ -188,6 +188,8 @@ module AgentsControl
       @answered = []
       @deleted = []
       @documents = []
+      @photos = []
+      @profile_photos = []
       @fail_markdown_once = false
       @fail_send_document_once = false
     end
@@ -211,6 +213,16 @@ module AgentsControl
 
       @documents << { chat_id: chat_id, path: path, caption: caption }
       { "message_id" => @sent.size + @documents.size }
+    end
+
+    def send_photo(chat_id:, path:, caption: nil, reply_markup: nil)
+      @photos << { chat_id: chat_id, path: path, caption: caption, markup: reply_markup }
+      { "message_id" => @sent.size + @documents.size + @photos.size }
+    end
+
+    def set_my_profile_photo(path:)
+      @profile_photos << path
+      true
     end
 
     def delete_message(chat_id:, message_id:)

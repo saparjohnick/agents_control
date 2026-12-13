@@ -12,6 +12,7 @@ module AgentsControl
 end
 
 require_relative "agents_control/version"
+require_relative "agents_control/bot_avatars"
 require_relative "agents_control/executor"
 require_relative "agents_control/which"
 require_relative "agents_control/git_root"

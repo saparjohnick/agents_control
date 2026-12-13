@@ -75,6 +75,7 @@ module AgentsControl
 
       return unless capture_chat_id(api, me)
 
+      offer_bot_avatar(api)
       offer_passphrase
     end
 
@@ -200,6 +201,25 @@ module AgentsControl
       rescue Errno::ESRCH, Errno::EPERM => e
         say("Couldn't #{action} #{pid}: #{e.message}", :red)
       end
+    end
+
+    def offer_bot_avatar(api)
+      avatars = BotAvatars.all
+      return if !$stdin.tty? || avatars.empty?
+
+      say("")
+      say("Optional: set a profile photo for your Telegram bot", :yellow)
+      avatars.each_with_index { |avatar, i| say("  #{i + 1}. #{avatar[:name]} — #{avatar[:caption]}") }
+      choice = ask("Pick [1-#{avatars.size}] or press Enter to skip:").to_s.strip
+      return if choice.empty?
+
+      picked = avatars[choice.to_i - 1]
+      return say("Skipped.", :white) unless choice.match?(/\A\d+\z/) && picked
+
+      api.set_my_profile_photo(path: BotAvatars.path_for(picked[:id]))
+      say("Bot avatar updated to #{picked[:name]}.", :green)
+    rescue Api::Error, Api::Unavailable, SystemCallError => e
+      say("Couldn't set bot avatar (you can change it later with /avatar): #{e.message}", :yellow)
     end
 
     # Offered at the end of setup rather than left to be found later:

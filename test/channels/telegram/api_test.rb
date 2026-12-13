@@ -209,6 +209,37 @@ module AgentsControl
             assert_raises(Api::Unavailable) { Api.new(TOKEN, http: http).send_document(chat_id: 1, path: path) }
           end
         end
+
+        def test_send_photo_uploads_image_and_markup
+          Dir.mktmpdir do |dir|
+            path = File.join(dir, "avatar.jpg")
+            File.binwrite(path, "jpeg")
+            http = FakeHttp.new(FakeHttp.ok({ "message_id" => 1 }))
+            markup = { inline_keyboard: [[{ text: "Pick", callback_data: "k" }]] }
+
+            Api.new(TOKEN, http: http).send_photo(chat_id: 1, path: path, caption: "hi", reply_markup: markup)
+
+            call = http.file_calls.last
+            assert_includes call[:uri], "/sendPhoto"
+            assert_equal "photo", call[:field]
+            assert_equal JSON.generate(markup), call[:fields][:reply_markup]
+          end
+        end
+
+        def test_set_my_profile_photo_attaches_static_photo_multipart
+          Dir.mktmpdir do |dir|
+            path = File.join(dir, "avatar.jpg")
+            File.binwrite(path, "jpeg")
+            http = FakeHttp.new(FakeHttp.ok(true))
+
+            assert Api.new(TOKEN, http: http).set_my_profile_photo(path: path)
+
+            call = http.file_calls.last
+            assert_includes call[:uri], "/setMyProfilePhoto"
+            assert_equal "photo_file", call[:field]
+            assert_equal({ "type" => "static", "photo" => "attach://photo_file" }, JSON.parse(call[:fields][:photo]))
+          end
+        end
       end
 
       # The one piece of hand-rolled protocol code that never runs

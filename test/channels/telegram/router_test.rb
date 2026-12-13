@@ -1441,6 +1441,19 @@ module AgentsControl
           assert_includes @api.last_text, "no longer active"
         end
 
+        def test_avatar_command_sends_built_in_previews_and_applies_selected_profile_photo
+          @router.handle(incoming("/avatar", chat_id: OWNER))
+
+          assert_equal 2, @api.photos.size
+          first_markup = @api.photos.first[:markup]
+          key = first_markup[:inline_keyboard].flatten.first[:callback_data]
+
+          @router.handle(pressed(key, chat_id: OWNER))
+
+          assert_equal [BotAvatars.path_for("origami")], @api.profile_photos
+          assert_includes @api.last_text, "Bot avatar updated"
+        end
+
         # ── disambiguation buttons ──────────────────────────────────────
         #
         # A reply that needs a human to pick holds onto the text rather

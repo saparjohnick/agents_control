@@ -27,6 +27,9 @@ entries say so where it does.
 - **Unified `tool · dir #hash` headers** across `/tabs`, Telegram
   notifications, continuation chunks, `ScreenWatcher`, `RateLimitWatcher`, and
   `📄 context` transcript views.
+- **Built-in Telegram bot avatars** (`assets/icon.jpg`, `assets/mascot.jpg`)
+  selectable during `agents_control setup` or from Telegram via `/avatar`
+  using `setMyProfilePhoto`.
 - **`Doctor` now checks both `claude` and `agy` binaries and hook status.**
 
 ### Changed

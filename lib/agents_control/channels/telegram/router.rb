@@ -47,6 +47,7 @@ module AgentsControl
           ["focus", "switch to a tab", "N"],
           ["run", "run a command in a tab", "N command"],
           ["new", "new tab", "[directory]"],
+          ["avatar", "choose your bot's profile picture"],
           ["reload", "restart the daemon into updated code"],
           ["help", "this help text"]
         ].freeze
@@ -510,6 +511,7 @@ module AgentsControl
           when "/new" then create_tab(chat_id, argument)
           when "/away" then toggle_away(chat_id, argument)
           when "/settings" then show_settings(chat_id)
+          when "/avatar" then show_avatars(chat_id)
           when "/context" then context(chat_id, argument)
           when "/getfile" then getfile(chat_id, argument)
           when "/reload" then reload_daemon(chat_id)
@@ -971,6 +973,34 @@ module AgentsControl
           say(chat_id, settings_menu.text, markup: settings_menu.markup)
         end
 
+        def show_avatars(chat_id)
+          avatars = BotAvatars.all
+          return say(chat_id, "No built-in avatar images found.") if avatars.empty?
+
+          avatars.each do |avatar|
+            markup = { inline_keyboard: [[{
+              text: "🖼 Use #{avatar[:name]}",
+              callback_data: @store.put({ "action" => "set_avatar", "avatar" => avatar[:id] }, ttl: 3600)
+            }]] }
+            @api.send_photo(chat_id: chat_id, path: BotAvatars.path_for(avatar[:id]),
+                            caption: "#{avatar[:name]} — #{avatar[:caption]}", reply_markup: markup)
+          end
+          say(chat_id, "Pick one of the avatars above to update your bot's profile photo.")
+        rescue Api::Error, Api::Unavailable, SystemCallError => e
+          say(chat_id, "Couldn't show avatars: #{@api.redact(e.message)}")
+        end
+
+        def apply_avatar(chat_id, payload)
+          avatar = BotAvatars.find(payload["avatar"])
+          path = avatar && BotAvatars.path_for(avatar[:id])
+          return say(chat_id, "That avatar is not available.") unless path && File.file?(path)
+
+          @api.set_my_profile_photo(path: path)
+          say(chat_id, "Bot avatar updated to #{avatar[:name]}.")
+        rescue Api::Error, Api::Unavailable, SystemCallError => e
+          say(chat_id, "Couldn't update bot avatar: #{@api.redact(e.message)}")
+        end
+
         def transcript_root
           @config.get("terminal.transcript_root", Transcript::PROJECTS)
         end
@@ -1124,6 +1154,7 @@ module AgentsControl
           when "transcript" then show_transcript(chat_id, payload)
           when "getfile" then send_file(chat_id, payload["path"])
           when "setting" then change_setting(chat_id, payload)
+          when "set_avatar" then apply_avatar(chat_id, payload)
           when "menu_choice" then choose_menu_option(chat_id, payload)
           when "card_choice" then choose_card_option(chat_id, payload)
           when "passphrase_wizard" then start_wizard(chat_id)

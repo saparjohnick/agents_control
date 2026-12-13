@@ -116,6 +116,30 @@ module AgentsControl
           raise Unavailable, redact(e.message)
         end
 
+        def send_photo(chat_id:, path:, caption: nil, reply_markup: nil)
+          fields = compact({
+                             chat_id: chat_id,
+                             caption: caption,
+                             reply_markup: reply_markup && JSON.generate(reply_markup)
+                           })
+          response = @http.post_file(url_for("sendPhoto"), fields,
+                                     field: "photo", path: path, filename: File.basename(path),
+                                     read_timeout: DOWNLOAD_TIMEOUT)
+          parse(response, "sendPhoto")
+        rescue Http::NetworkError => e
+          raise Unavailable, redact(e.message)
+        end
+
+        def set_my_profile_photo(path:)
+          photo = JSON.generate({ "type" => "static", "photo" => "attach://photo_file" })
+          response = @http.post_file(url_for("setMyProfilePhoto"), { photo: photo },
+                                     field: "photo_file", path: path, filename: File.basename(path),
+                                     read_timeout: DOWNLOAD_TIMEOUT)
+          parse(response, "setMyProfilePhoto")
+        rescue Http::NetworkError => e
+          raise Unavailable, redact(e.message)
+        end
+
         def edit_message_text(chat_id:, message_id:, text:, reply_markup: nil)
           call("editMessageText", {
                  chat_id: chat_id, message_id: message_id, text: text,
