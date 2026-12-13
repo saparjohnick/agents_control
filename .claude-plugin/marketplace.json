@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "agents-control",
-  "description": "Remote control for Claude Code and your terminal from Telegram.",
+  "description": "Remote control for Claude Code, Antigravity CLI, Codex, and your terminal from Telegram.",
   "owner": {
     "name": "Sapar Kurmanov",
     "url": "https://github.com/saparjohnick"
@@ -10,10 +10,10 @@
     {
       "name": "agents-control",
       "source": "./",
-      "description": "Remote-control your terminal AI agent (Claude Code) from Telegram — notifications and replies for stops, questions, and permission requests, even away from your desk.",
+      "description": "Remote-control your terminal AI agents (Claude Code, Antigravity CLI, Codex) from Telegram — notifications and replies for stops, questions, and prompts, even away from your desk.",
       "version": "0.5.0",
       "category": "productivity",
-      "tags": ["telegram", "remote-control", "notifications", "claude-code", "iterm2", "tmux", "hooks"]
+      "tags": ["telegram", "remote-control", "notifications", "claude-code", "antigravity", "iterm2", "tmux", "hooks"]
     }
   ]
 }

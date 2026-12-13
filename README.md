@@ -2,19 +2,19 @@
 
 [![Gem Version](https://img.shields.io/gem/v/agents_control)](https://rubygems.org/gems/agents_control)
 
-A remote for iTerm2 and its AI agents (Claude Code, Codex) from Telegram:
-tab list, commands, screen, new sessions. For Claude Code — also the
-agent's questions and permission requests: it stops, buttons show up in
-Telegram, you answer, the session unblocks.
+A remote for iTerm2/tmux and its AI agents (Claude Code, Antigravity CLI, Codex) from Telegram:
+tab list, commands, screen, new sessions. For Claude Code and Antigravity CLI — also the
+agent's turns, questions, and prompts: it stops, buttons show up in
+Telegram, you answer, the session continues.
 
 Everyone runs their own bot — the token lives in the Keychain or
 libsecret, never in files or in git. The daemon is invisible from
 outside: the port only binds to 127.0.0.1, there are no incoming connections.
 
-> **Status:** terminal control and Claude Code work in full. Codex
-> sessions are visible and controllable through the terminal (like any
-> tab), but without the question relay: its hooks don't give us
-> anything to hook into for that yet.
+> **Status:** terminal control, Claude Code, and Antigravity CLI (`agy`)
+> work in full. Codex sessions are visible and controllable through the
+> terminal (like any tab), without a hook-based question relay: its
+> hooks don't provide a "stopped and waiting for user input" signal.
 
 ## Platforms and requirements
 
@@ -28,7 +28,7 @@ outside: the port only binds to 127.0.0.1, there are no incoming connections.
 On macOS, terminal control (sending commands, reading the screen,
 creating tabs) works through iTerm2 or tmux — Terminal.app isn't
 supported. Notifications about questions and permissions aren't tied to
-a terminal at all: their source is Claude Code's hooks, which work
+a terminal at all: their source is the agent's documented hooks (Claude Code or Antigravity CLI), which work
 everywhere, including sessions with no terminal (a VS Code session, for
 instance).
 
@@ -36,16 +36,17 @@ instance).
 
 You need to run a command in a session, check the screen, or switch to
 a tab, and you're not at the computer — now you can do that from
-Telegram. If the session is Claude Code, there's a bonus too: it
+Telegram. If the sessions is Claude Code or Antigravity CLI, there's a bonus too: it
 stops and waits for an answer — the question and its buttons arrive in
 Telegram, no need to go home just to say "continue."
 
 ## How it works
 
-Hooks, not screen scraping. Claude Code itself calls agents_control
-when it stops — the hook waits for an answer and passes the decision
-back into the session. There's currently one adapter, for Claude Code;
-a new agent needs a file with the same interface. Codex didn't fit:
+Hooks, not screen scraping. Claude Code (HTTP hooks) and Antigravity CLI
+(`hooks.json` command relay via `agents_control internal-hook-relay`)
+call agents_control when they stop — waiting for an answer and passing
+the decision back into the session. There are adapters for Claude Code
+and Antigravity CLI; a new agent needs a file with the same interface. Codex didn't fit:
 its hooks only see shell commands and only understand `deny` — there's
 no "agent stopped" event to hook into at all.
 
@@ -111,11 +112,16 @@ Bot commands:
 | `/agents` | sessions with a live agent |
 | `/tabs` | all terminal tabs |
 | `/screen N` | show a tab's screen |
+| `/context N` | show a session's recent transcript |
+| `/getfile [N\|PATH]` | fetch recently touched files or download a path |
 | `/focus N` | switch to a tab |
 | `/run N command` | run a command in a tab and show the result |
 | `/new [directory]` | create a tab |
 | `/away` | intercept agent questions |
+| `/settings` | interactive settings menu |
+| `/reload` | restart daemon into updated code |
 | `/status` | current status |
+| `/help` | command list |
 
 The number `N` comes from the last list shown.
 
@@ -154,10 +160,11 @@ types straight into that same pane and shows what came back, so
 something like `git add -p`'s hunk-by-hunk prompts works as an actual
 back-and-forth over Telegram, not a one-shot fire-and-forget.
 
-Both `/run` and `/screen` head their reply with the tab's label and
-tty (`valkyrie · ttys017`) — several tabs can share a label when
-they're open on the same project, and the tty is what actually tells
-them apart.
+Both `/run` and `/screen` (as well as agent notifications, watcher
+alerts, and continuation chunks) head their message with the tool name,
+directory, and short session tag (plus tty when shown, e.g.
+`claude · valkyrie #abcd · ttys017`) — several tabs can share a
+directory or tool, so the tag and tty tell them apart.
 
 This list also populates Telegram's own `/` command menu automatically
 — `setup` and every daemon start publish it via the Bot API, no manual
@@ -213,15 +220,18 @@ download at 20MB; anything larger is refused before the round trip.
 ### Sending files out
 
 `/getfile PATH` sends a file from this machine to the chat — a log, a
-build artifact, anything on disk. `/getfile N` lists the N'th tab's two
-most recently touched files (`Read`/`Edit`/`Write`/`NotebookEdit` in its
-transcript) as buttons; tapping one sends it. With no argument, it uses
+build artifact, anything on disk (except agents_control's own credential
+and hook config files). `/getfile N` lists the N'th tab's two
+most recently touched files from its transcript (`Read`/`Edit`/`Write`/`NotebookEdit`
+for Claude Code, and `read_file`/`write_file`/`edit_file`/`view_file`/`write_to_file`/`replace_file_content`/`multi_replace_file_content`
+for Antigravity CLI, using only the hook-delivered `transcriptPath` for
+Antigravity) as buttons; tapping one sends it. With no argument, it uses
 the tab the current conversation is already with.
 
 ### Two modes
 
-This whole section is about Claude Code specifically — its hooks are
-what makes any of it possible. While you're at the keyboard,
+This section applies to agents whose hooks support blocking replies
+(Claude Code and Antigravity CLI `Stop`). While you're at the keyboard,
 intercepting its questions is counterproductive: you'll answer in the
 terminal faster than you can reach for your phone, and a blocked hook
 keeps the dialog from ever appearing on screen. So there are two modes:
@@ -229,7 +239,7 @@ keeps the dialog from ever appearing on screen. So there are two modes:
 - **present** (default) — questions are mirrored to Telegram but stay
   in the terminal;
 - **away** (`/away`) — a question arrives with buttons and waits for a
-  reply; Claude Code stands by until you answer or time runs out.
+  reply; the agent stands by until you answer or time runs out.
 
 A question can also be answered by replying directly to the message —
 it goes to the right session, even with several tabs open.
@@ -237,7 +247,8 @@ it goes to the right session, even with several tabs open.
 Silence is treated as a refusal. If nobody answered while you were
 out, the action doesn't happen, and the session just keeps waiting in the terminal.
 
-AskUserQuestion is the one exception to all of this: its answer never
+AskUserQuestion (`AskUserQuestion` in Claude Code, `ask_question` in
+Antigravity CLI) is the one exception to all of this: its answer never
 travels back through the hook at all, so there's nothing to block on —
 it always arrives with real buttons for each option, in both modes.
 Tapping one types that choice straight into the terminal, the same
@@ -258,16 +269,20 @@ automatically, even if it contains the word "continue."
 ### Hooks
 
 The daemon connects hooks on start and removes them on stop — otherwise
-Claude Code prints a warning about an unreachable address in every
-session. If the daemon crashed and the hooks are still there:
+the agent warns about an unreachable hook in every session. If the daemon
+crashed and the hooks are still there:
 
 ```sh
 agents_control hooks          # check status
 agents_control hooks uninstall
 ```
 
-Entries in `~/.claude/settings.json` are tagged, and other settings
-aren't touched: installing and removing return the file to exactly its original shape.
+Entries in `~/.claude/settings.json` (Claude Code) and
+`~/.gemini/config/hooks.json` (Antigravity CLI) are matched cleanly and
+foreign entries aren't touched: installing and removing return each file
+to its original shape. For Antigravity CLI, `hooks.json` runs the hidden
+`agents_control internal-hook-relay` subcommand over stdin/stdout so no
+bearer secret ever touches `hooks.json` or `argv`.
 
 ## Usage
 
@@ -315,23 +330,27 @@ catches this and suggests `pmset repeat wakeorpoweron`.
 
 ## Watchers
 
-Hooks see Claude Code's own decisions, but not everything: the CLI's own
-local menus (model switch, folder trust) and text on screen (a
-rate-limit message) aren't covered by hooks at all — these events never
-produce a single hook call. Two independent watchers handle them,
-working over the screen rather than over Claude Code. Both go through
-the full `Registry` — they see bare iTerm2 tabs and tmux panes alike.
+Hooks see turn completions and `ask_question`, but not everything: local
+CLI menus (model switch, folder trust), Antigravity Ask-tier terminal
+prompt cards (`Command`, `Create file`, folder trust), and text on screen
+(a rate-limit message) never produce a hook decision. Two independent
+watchers handle them, working over the screen via the full `Registry`
+(both iTerm2 tabs and tmux panes).
 
-**CLI menus** (`terminal.watch_menus`, on by default, polled every 20
-seconds — `terminal.menu_poll_interval`). Notices the "❯ 1. … / 2. …"
-pattern Claude Code (or a skill's own wizard) uses to draw any choice —
-options can carry a couple of lines of description each, or a divider
-before a trailing one — and sends it to Telegram as buttons; pressing
-one types the option's number straight into the pane.
+**CLI menus & prompt cards** (`terminal.watch_menus`, on by default, polled every 20
+seconds — `terminal.menu_poll_interval`). Notices Claude Code's "❯ 1. … / 2. …"
+menus (including multi-line descriptions and dividers), Antigravity's
+numbered prompt cards (`> 1. …` above `↑/↓` / `Enter to select` / `Enter
+to confirm` / `Arrow keys` — replying with the matching digit keystroke),
+and Antigravity's unnumbered folder-trust card (`> Yes, I trust this
+folder` — replying with arrow keys + Enter), sending clickable buttons
+to Telegram.
 
 **Limit reset** (`answers.auto_resume_after_limit`, on by default,
-polled once a minute — `terminal.rate_limit_poll_interval`). Notices a
-message like "resets 3pm (UTC)" / "resets Oct 9, 10am" and types the
+polled once a minute — `terminal.rate_limit_poll_interval`). Notices
+quota exhaustion messages like "5-hour limit reached - resets 3pm (UTC)",
+"resets Oct 9, 10am", or Antigravity's `quota reached ... Resets in 167h34m54s`
+(ignoring code diffs and remaining-quota status lines) and types the
 continuation itself once the time comes (with a minute of headroom).
 
 ## Checking and autostart

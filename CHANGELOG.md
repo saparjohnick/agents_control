@@ -3,6 +3,74 @@
 Newest first. While the major is 0, a minor bump may change behaviour —
 entries say so where it does.
 
+## Unreleased
+
+### Added
+
+- **Antigravity CLI (`agy`) integration**, staying strictly within the
+  terminal-not-tool rule:
+  - Recognizes `agy` processes alongside `claude` and `codex` in
+    `ProcessProbe`.
+  - Adds `Agents::Antigravity` and hidden `agents_control internal-hook-relay`
+    bridging `~/.gemini/config/hooks.json` command hooks over stdin/stdout to
+    the loopback HTTP server without putting secrets in `hooks.json` or `argv`.
+  - Forwards `ask_question` calls immediately with clickable option buttons
+    (skipping multi-select prompts and open-ended choices), reads root `Stop`
+    assistant text from the hook-delivered `transcriptPath` (filtering subagent
+    and partial-idle stops), and offers recent files exclusively from the
+    hook-delivered transcript path.
+  - Extends `ScreenWatcher` to detect Antigravity numbered Ask-tier prompt
+    cards and unnumbered folder-trust cards (replied to via matching
+    keystrokes), without false-triggering on `esc to cancel` status bars.
+  - Extends `RateLimitWatcher` to parse Antigravity's relative quota reset
+    durations (`Resets in 167h34m54s`) and persist weekly TTLs past 24 hours.
+- **Unified `tool · dir #hash` headers** across `/tabs`, Telegram
+  notifications, continuation chunks, `ScreenWatcher`, `RateLimitWatcher`, and
+  `📄 context` transcript views.
+- **`Doctor` now checks both `claude` and `agy` binaries and hook status.**
+
+### Changed
+
+- **Strict cross-tool pane isolation in routing:** `Router`, `Channel`,
+  `ScreenWatcher`, and `RateLimitWatcher` record `agent`, `from_agent`, and
+  `hook_session_id` separately so reusing a terminal tab for a different tool
+  or leaving a plain shell never misroutes replies, corrupts transcript caches,
+  or breaks disambiguation rebinding.
+- **Hardened `RateLimitWatcher`** to require explicit exhaustion wording before
+  `resets` and ignore diff/code lines and quoted strings.
+- **`Hooks::Relay` emits explicit `"allow"` on ignored `PreToolUse` / `Stop`**
+  so `Antigravity` handles Auto vs Ask tiers natively and never interprets an
+  empty `{}` response as a denial.
+
+### Fixed
+
+- **Ruby 3.1 compatibility restored:** replaced Ruby 3.2-only
+  `Thread::Queue#pop(timeout:)` in `Pending` with `Mutex` + `ConditionVariable`,
+  and aligned `Doctor#ruby_check` with `gemspec`'s `>= 3.1` requirement.
+- **Stopped `Bot#poll_once` / `/reload` restart loops** by advancing the
+  update offset before handling updates, guarding `Daemon#reload!` with a
+  mutex, and restoring cooked tty mode before `exec`.
+- **Security & reliability hardening:**
+  - Restricted `/getfile` from serving `agents_control`'s own credential,
+    config, store, and hook files.
+  - Hardened `Policy.reckless_delete` against chained shell operators (`;`,
+    `&&`, `||`, `|`) and `sh -c`/`bash -c` wrappers.
+  - Rescued logger I/O errors in `Dispatcher#log`, `Hooks::Server#log`,
+    `Router#log`, and `Daemon#log` so fail-open handlers stay fail-open.
+  - Added `Mutex` synchronization + atomic `0600` temp-file writes to `Config`
+    and `Secrets::Providers::File`, `0600` creation to Telegram downloads,
+    `CGI.escape` path-segment escaping in `Api#file_url_for`, request size
+    limits and empty-secret rejection in `Hooks::Server`, and malformed/large
+    JSONL guards in `Transcript`.
+  - Fixed `Router` handling of empty/non-text updates while composing,
+    `allowed?(nil)` with blank config entries, `tabs_for` fallback past plain
+    subshell tabs, `resolve_disambiguation` after an agent exits, and
+    `Console#open_settings` row 9 + `Console#hooks` secret generation.
+  - Fixed `Store` atomic temp names, `put_if_absent` for `last:`, startup
+    pruning in `Daemon`, `AutoReloader` local pushes, `Registry` mutex
+    serialization, single iTerm2 scan retry, and `ClaudeCode.ours_hook?` URL
+    matching.
+
 ## 0.5.0 — 2026-11-06
 
 ### Added

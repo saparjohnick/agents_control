@@ -1,11 +1,15 @@
 # Antigravity CLI integration — spec
 
-Status: not started. This is the brief for building a third agent
-adapter, after Claude Code (full) and Codex (terminal-only). Written
-2026-12-10, researched against Google's current docs — Gemini CLI was
-retired into **Antigravity CLI** around 2026-06-18, so anything found
-under the old `gemini-cli`/`geminicli.com` docs no longer applies;
-everything below is Antigravity-specific.
+Status: done. Antigravity CLI is agents_control's third agent adapter,
+after Claude Code (full) and Codex (terminal-only) — hooks adapter,
+relay, `ask_question` hook forwarding, screen-based prompt-card and
+rate-limit detection, hook-fed-only transcript support, short tool/hash
+headers, and cross-tool pane isolation all landed and are covered by
+tests (see commits `3984f0d`..`efabdfc`). Written 2026-12-10, researched
+against Google's current docs — Gemini CLI was retired into
+**Antigravity CLI** around 2026-06-18, so anything found under the old
+`gemini-cli`/`geminicli.com` docs no longer applies; everything below
+is Antigravity-specific.
 
 ## Governing principle — read this before writing any code
 
@@ -99,6 +103,25 @@ So: Claude Code in one tab, Codex in another, a bare shell in a third,
 Antigravity in a fourth, all at once, in the same Telegram chat —
 already works once Antigravity is recognized, no coordination code
 needed beyond what's already in this spec's two phases.
+
+### Tool tags and cross-tool pane isolation (confirmed requirements)
+
+- Every user-facing list, notification, continuation chunk
+  (`↪️ 2/N · tool · dir #hash`), watcher alert, and transcript `context`
+  view identifies the tool with a short label (`claude`, `agy`, `codex`
+  via `Session#tool_label` / `Event#tool_label`) alongside directory and
+  short `#hash` so multi-agent chats stay unambiguous.
+- Terminal pane IDs outlive individual agent processes: closing `claude`
+  and starting `agy` (or leaving a plain shell) in the same tab keeps
+  the old pane ID. All `reply:` targets (from hooks, `/screen`,
+  `ScreenWatcher`, and `RateLimitWatcher`) carry `"agent"` and
+  `"from_agent"`, `Channel#remember` keeps `"hook_session_id"`
+  separately from any resolved pane ID, `Channel#remember_session`
+  revalidates cached bindings on `SessionStart`, and
+  `Router#resolve_session` enforces `agent_match?` on both `exact`
+  lookups and `tabs_for` fallbacks so replies never leak to another
+  tool or shell and disambiguation always rebinds the original hook
+  session ID.
 
 ## tmux across windows and terminals
 
@@ -214,8 +237,8 @@ Command I/O, confirmed from the docs:
 |---|---|---|---|
 | `SessionStart` | `:started` | `SessionStart` | Direct. |
 | `SessionEnd` | `:ended` | *(none)* | No equivalent event exists. Leave unimplemented rather than inventing one. |
-| `PermissionRequest` | `:needs_permission` | `PreToolUse` (matcher `"*"`) | Map `Reply.allow` → `auto_approve`, `Reply.deny`/`Reply.none` → `deny`, and fail-open/`present` → `allow` (defer to Antigravity). Never emit `{}` for `PreToolUse`. |
-| `Stop` | `:needs_input` / `:error` | `Stop` | Check `continuationActive` and `terminationReason == "USER_CANCELED"`, map `error`/`ERROR` → `:error`, skip `fullyIdle == false`, read `last_assistant_text` from `transcriptPath`. |
+| `PermissionRequest` | `:needs_permission` | `PreToolUse` (matcher `"*"`) | Generic `PreToolUse` fires on *every* tool call (reads, searches, auto-approved edits), so forwarding all of them causes Telegram chunk spam; `Agents::Antigravity` ignores ordinary tool calls (`Relay` emits `{"decision":"allow"}` so Antigravity handles Auto vs Ask tier natively, and `ScreenWatcher` catches terminal cards). Exception: `toolCall.name == "ask_question"` maps to a non-blocking `:needs_permission` (`ask_user_question?`, supporting string `options` with no `header`). **Open to live verify:** exact keystrokes accepted by `agy`'s `ask_question` UI (`newline: true` vs bare digit/arrows) and potential duplicate notification with `ScreenWatcher`. |
+| `Stop` | `:needs_input` / `:error` | `Stop` | Check `continuationActive`, `terminationReason == "USER_CANCELED"`, and subagent stops (`rootConversationId != conversationId`); map `error`/`ERROR` → `:error`, skip `fullyIdle == false`, read `last_assistant_text` from `transcriptPath`. Only root-conversation completed turns go to Telegram. |
 | `Notification` | `:finished` / `:progress` | *(none)* | No documented equivalent. `PostInvocation` is the closest per-call signal but fires on every model call, not on "agent idle" specifically — likely too noisy to map 1:1. |
 | `StopFailure` | `:error` | `Stop`'s/`PostToolUse`'s `error` field | Not a separate event — check for a non-empty `error` field on the payload instead. |
 
@@ -291,7 +314,9 @@ Phase 2 hooks exist.
    with ASCII `>` cursor, not `y`/`n` cards.** Live capture of `Command`
    and `Create file` prompts showed:
    - Numbered options prefixed by `> 1.` / `  2.` / `  3.` above a
-     footer containing `↑/↓ Navigate` and `esc to cancel`, confirmed
+     footer matching `↑/↓`, `Enter to select`, `Enter to confirm`, or
+     `Arrow keys` (never bare `esc to cancel`, which `agy`'s streaming
+     status bar prints continuously while running), confirmed
      immediately by sending the bare digit (`"1"`, `"3"`, with
      `newline: false`).
    - Workspace trust prompt is an unnumbered `>` list (`> Yes, I trust
@@ -313,9 +338,12 @@ Phase 2 hooks exist.
    167h34m54s.` (relative `in <N>h<M>m<S>s` duration after `limits.` /
    `quota`). Meanwhile `/usage` prints `Weekly Limit Remaining ...
    Refreshes in 6d 22h 18m` (which is remaining quota, not an exhaustion
-   stop). `RateLimitWatcher` extends `PATTERN` to match `limits?|quota`
-   + `resets`, parses relative `in ...` durations, and keeps weekly
-   reset keys alive past 24h in `Store`.
+   stop). `RateLimitWatcher` requires an exhaustion indicator
+   (`limits?|quota` paired with `reached|hit|exceeded|exhausted`) before
+   `resets`, skips diff/code lines and quoted string literals (preventing
+   false-positive alerts from code/logs in scrollback), parses relative
+   `in ...` durations, and keeps weekly reset keys alive past 24h in
+   `Store`.
 
 3. **Auto-selecting an "Auto" variant — corrected after reading the
    actual docs, scope narrower than first assumed.** There is no
