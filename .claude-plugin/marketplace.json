@@ -11,7 +11,7 @@
       "name": "agents-control",
       "source": "./",
       "description": "Remote-control your terminal AI agents (Claude Code, Antigravity CLI, Codex) from Telegram — notifications and replies for stops, questions, and prompts, even away from your desk.",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "category": "productivity",
       "tags": ["telegram", "remote-control", "notifications", "claude-code", "antigravity", "iterm2", "tmux", "hooks"]
     }
