@@ -1,6 +1,6 @@
 ---
-name: agents-control-setup
-description: Use when the user wants Telegram notifications for a Claude Code or Antigravity CLI session, or remote control for this (or another) terminal AI agent session — helps install and configure agents_control.
+name: setup
+description: Use when the user wants Telegram notifications for a Claude Code, Antigravity CLI, or Codex session, or remote control for this (or another) terminal AI agent session — helps install and configure agents_control.
 ---
 
 agents_control is a Ruby daemon that watches AI coding sessions (Claude Code and Antigravity CLI via hooks, plus a screen watcher for local CLI prompts and Codex/shell tabs) and relays stops,

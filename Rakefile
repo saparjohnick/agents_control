@@ -16,7 +16,12 @@ task default: :test
 # them directly and never sees the gemspec. A one-line regex substitution
 # rather than a full JSON rewrite: it leaves the rest of each file's
 # formatting untouched, so a version bump doesn't produce a noisy diff.
-MANIFESTS = [".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"].freeze
+MANIFESTS = [
+  ".claude-plugin/plugin.json",
+  ".claude-plugin/marketplace.json",
+  ".antigravity-plugin/plugin.json",
+  ".codex-plugin/plugin.json"
+].freeze
 
 # The body of one version's entry, without its own heading — gh adds
 # the title separately. Falls back to a pointer rather than failing the
