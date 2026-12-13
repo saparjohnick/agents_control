@@ -2,7 +2,7 @@
   "name": "agents-control",
   "displayName": "agents_control",
   "description": "Remote-control iTerm2/tmux terminals and Claude Code, Antigravity CLI, and Codex sessions from Telegram with Keychain-stored secrets and 127.0.0.1-only hooks.",
-  "version": "0.7.0",
+  "version": "0.6.1",
   "logo": "assets/icon.png",
   "author": {
     "name": "Sapar Kurmanov",

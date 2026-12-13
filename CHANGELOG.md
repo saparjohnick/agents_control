@@ -3,7 +3,7 @@
 Newest first. While the major is 0, a minor bump may change behaviour —
 entries say so where it does.
 
-## 0.7.0 — 2026-12-13
+## 0.6.1 — 2026-12-13
 
 ### Added
 
