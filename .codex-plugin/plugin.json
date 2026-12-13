@@ -1,6 +1,6 @@
 {
   "name": "agents-control",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Remote-control iTerm2/tmux terminals and AI coding agents (Claude Code, Antigravity CLI, Codex) from Telegram with Keychain-backed secrets and loopback-only hooks.",
   "author": {
     "name": "Sapar Kurmanov",
@@ -32,6 +32,7 @@
       "Write"
     ],
     "websiteURL": "https://github.com/saparjohnick/agents_control",
+    "logo": "./assets/icon.png",
     "defaultPrompt": [
       "Help me install and configure agents_control to monitor my terminal agents in Telegram"
     ],

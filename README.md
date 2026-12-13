@@ -1,5 +1,9 @@
 # agents_control
 
+<p align="center">
+  <img src="assets/icon.png" alt="agents_control icon" width="140" />
+</p>
+
 [![Gem Version](https://img.shields.io/gem/v/agents_control)](https://rubygems.org/gems/agents_control)
 
 A remote for iTerm2/tmux and its AI agents (Claude Code, Antigravity CLI, Codex) from Telegram:
@@ -309,6 +313,10 @@ One-off commands exist too — `agents_control sessions`, `doctor`,
 `daemon` — but the normal way to run it is an open console.
 
 ## Rate-limit anchors
+
+<p align="right">
+  <img src="assets/mascot.jpg" alt="agents_control rate-limit break mascot" width="140" />
+</p>
 
 A five-hour window starts at the minute of the first message and
 expires exactly three hundred minutes later. An anchor doesn't add a
