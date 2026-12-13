@@ -1319,6 +1319,67 @@ module AgentsControl
           assert_includes @api.last_text, "several tabs"
         end
 
+        # A pane's own id outlives whatever tool was running in it: the
+        # mapping learned from one agent's hook session must not be
+        # trusted once a *different* tool now occupies that same tab —
+        # see Router#resolve_session's agent_match? check.
+        def test_stale_binding_to_a_pane_now_running_a_different_tool_is_not_trusted
+          old_pane = Session.new(id: "TAB-OLD", backend: :iterm2, tty: "/dev/ttys031",
+                                  cwd: "/tmp/flightlog", agent: :claude_code)
+          agy_pane = Session.new(id: "TAB-AGY", backend: :iterm2, tty: "/dev/ttys032",
+                                  cwd: "/tmp/flightlog", agent: :antigravity)
+          backend = RecordingBackend.new
+          router = Router.new(api: @api, store: @store, config: @config, attachment_queue: FakeAttachmentQueue.new,
+                               registry: FakeMultiRegistry.new([old_pane, agy_pane], backend))
+          # Learned back when TAB-OLD itself ran Antigravity — the tab
+          # was later reused for Claude Code, but the binding persists.
+          @store.put("TAB-OLD", key: "agent_session:HOOK-UUID-1")
+          @store.put({ "session_id" => "HOOK-UUID-1", "cwd" => "/tmp/flightlog", "label" => "flightlog",
+                       "agent" => "antigravity", "from_agent" => true }, key: "reply:#{OWNER}:555")
+
+          router.handle(reply_to("continue", 555, chat_id: OWNER))
+
+          assert_equal [["TAB-AGY", "continue"], ["TAB-AGY", ""]], backend.calls
+        end
+
+        def test_disambiguation_updates_original_hook_session_id_when_previous_tab_switched_tools
+          old_pane = Session.new(id: "TAB-OLD", backend: :iterm2, tty: "/dev/ttys030",
+                                 cwd: "/tmp/flightlog", agent: :claude_code)
+          agy_a = Session.new(id: "TAB-AGY-1", backend: :iterm2, tty: "/dev/ttys031",
+                              cwd: "/tmp/flightlog", agent: :antigravity)
+          agy_b = Session.new(id: "TAB-AGY-2", backend: :iterm2, tty: "/dev/ttys032",
+                              cwd: "/tmp/flightlog", agent: :antigravity)
+          backend = RecordingBackend.new
+          router = Router.new(api: @api, store: @store, config: @config, attachment_queue: FakeAttachmentQueue.new,
+                              registry: FakeMultiRegistry.new([old_pane, agy_a, agy_b], backend))
+          @store.put("TAB-OLD", key: "agent_session:HOOK-UUID-1")
+          @store.put({ "session_id" => "TAB-OLD", "hook_session_id" => "HOOK-UUID-1",
+                       "cwd" => "/tmp/flightlog", "label" => "flightlog",
+                       "agent" => "antigravity", "from_agent" => true }, key: "reply:#{OWNER}:555")
+
+          router.handle(reply_to("continue", 555, chat_id: OWNER))
+          router.handle(pressed(button_key(@api.sent.last, "ttys032"), chat_id: OWNER))
+
+          assert_equal [["TAB-AGY-2", "continue"], ["TAB-AGY-2", ""]], backend.calls
+          assert_equal "TAB-AGY-2", @store.get("agent_session:HOOK-UUID-1")
+        end
+
+        def test_reply_target_from_screen_command_records_agent_and_from_agent
+          agy = Session.new(id: "TAB-AGY", backend: :iterm2, tty: "/dev/ttys032",
+                            cwd: "/tmp/flightlog", agent: :antigravity)
+          backend = RecordingBackend.new
+          def backend.capture(_id, lines: 50) = "ready>"
+          router = Router.new(api: @api, store: @store, config: @config, attachment_queue: FakeAttachmentQueue.new,
+                              registry: FakeMultiRegistry.new([agy], backend))
+
+          router.handle(incoming("/agents", chat_id: OWNER))
+          router.handle(incoming("/screen 1", chat_id: OWNER))
+
+          target = @store.get("reply:#{OWNER}:#{@api.sent.size}")
+          assert_equal "antigravity", target["agent"]
+          assert_equal true, target["from_agent"]
+        end
+
         # ── disambiguation buttons ──────────────────────────────────────
         #
         # A reply that needs a human to pick holds onto the text rather

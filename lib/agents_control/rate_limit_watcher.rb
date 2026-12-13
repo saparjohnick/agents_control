@@ -212,7 +212,8 @@ module AgentsControl
       id = sent.is_a?(Hash) ? sent["message_id"] : nil
       return unless id
 
-      @store.put({ "session_id" => session.id, "cwd" => session.cwd, "label" => session.label },
+      @store.put({ "session_id" => session.id, "cwd" => session.cwd, "label" => session.label,
+                   "agent" => session.agent.to_s, "from_agent" => session.agent? },
                  ttl: 30 * 86_400, key: "reply:#{chat_id}:#{id}")
     end
 

@@ -242,6 +242,8 @@ module AgentsControl
 
       refute_nil target
       assert_equal "S1", target["session_id"]
+      assert_equal "claude_code", target["agent"]
+      assert_equal true, target["from_agent"]
     end
 
     def test_reply_target_is_remembered_for_the_unparseable_limit

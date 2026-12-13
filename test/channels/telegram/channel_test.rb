@@ -280,6 +280,29 @@ module AgentsControl
           assert_equal Fixtures::AGY_TRANSCRIPT, @store.get("transcript:S1")
         end
 
+        def test_remember_session_rebinds_on_session_start_if_cached_tab_switched_tools
+          started = started_event
+          @store.put("S1", key: "agent_session:#{started.session_id}")
+          channel = channel_with_registry(
+            FakeRegistry.new([agent_session("S1", agent: :antigravity), agent_session("S2", agent: :claude_code)])
+          )
+
+          channel.remember_session(started)
+
+          assert_equal "S2", @store.get("agent_session:#{started.session_id}")
+        end
+
+        def test_notification_preserves_hook_session_id_separately_from_resolved_tab
+          channel = channel_with_registry(FakeRegistry.new([agent_session("S1")]))
+          channel.remember_session(event)
+
+          channel.notify(event)
+
+          target = @store.get("reply:424242:#{@api.sent.size}")
+          assert_equal "S1", target["session_id"]
+          assert_equal event.session_id, target["hook_session_id"]
+        end
+
         # ── AskUserQuestion ──────────────────────────────────────────────
         #
         # Not a request for tool access, so "Allow"/"Deny" don't apply —
@@ -306,8 +329,10 @@ module AgentsControl
           @channel.notify(ask_user_question_event)
 
           rows = @api.sent.last[:markup][:inline_keyboard]
+          context = rows.flatten.find { |b| b[:text].include?("context") }
 
-          assert(rows.flatten.any? { |b| b[:text].include?("context") })
+          refute_nil context
+          assert_match(/claude · flightlog #\h{4}/, @store.get(context[:callback_data])["label"])
         end
 
         # A real option button, unlike Allow/Deny, has to know which

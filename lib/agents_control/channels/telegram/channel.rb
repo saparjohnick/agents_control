@@ -56,7 +56,7 @@ module AgentsControl
           return unless event.session_id && event.cwd
 
           key = session_map_key(event.session_id)
-          terminal_id = @store.get(key)
+          terminal_id = mapped_terminal_id(event, key)
 
           unless terminal_id
             session = resolve_session(event)
@@ -165,6 +165,7 @@ module AgentsControl
 
           resolved_id = mapped_session_id(event)
           target = { "session_id" => resolved_id || event.session_id,
+                     "hook_session_id" => event.session_id,
                      "question_id" => question_id, "cwd" => event.cwd, "label" => event.label,
                      "agent" => event.agent.to_s, "from_agent" => true, "resolved" => !resolved_id.nil? }
           @store.put(target, ttl: REPLY_TARGET_TTL, key: "reply:#{chat_id}:#{id}")
@@ -201,6 +202,20 @@ module AgentsControl
         end
 
         def mapped_session_id(event) = @store.get(session_map_key(event.session_id))
+
+        # On SessionStart (--resume in another tab, or a reused pane), verify any
+        # cached terminal id still holds a live session of the same tool.
+        def mapped_terminal_id(event, key)
+          terminal_id = @store.get(key)
+          return nil unless terminal_id
+          return terminal_id unless event.kind == :started
+
+          live = registry.refresh.agents.find { |s| s.id == terminal_id && s.agent == event.agent }
+          return terminal_id if live
+
+          @store.delete(key)
+          nil
+        end
 
         def session_map_key(session_id) = "agent_session:#{session_id}"
 
@@ -278,7 +293,7 @@ module AgentsControl
             text: "📄 context",
             callback_data: @store.put({ "action" => "transcript",
                                         "path" => event.transcript_path,
-                                        "label" => event.label }, ttl: ttl)
+                                        "label" => event_header(event) }, ttl: ttl)
           }
         end
 

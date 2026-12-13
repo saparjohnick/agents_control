@@ -27,7 +27,11 @@ module AgentsControl
                                attachment_queue: FakeAttachmentQueue.new)
         end
 
-        def teardown = FileUtils.remove_entry(@dir)
+        def teardown
+          @asker&.kill
+          @asker&.join(1)
+          FileUtils.remove_entry(@dir)
+        end
 
         # ── session tag ──────────────────────────────────────────────────
 
@@ -135,7 +139,11 @@ module AgentsControl
           @asker = Thread.new { @channel.ask(event(cwd: cwd), pending: @pending, timeout: 5) }
           deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 3
 
-          until (id = @pending.all.first&.id) || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          loop do
+            id = @pending.all.first&.id
+            break if id && @api.sent.any? && @store.get("reply:#{OWNER}:#{@api.sent.size}")
+            break if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
             sleep(0.01)
           end
 

@@ -237,14 +237,18 @@ module AgentsControl
         # if it was learned after this target was stored), then cwd as a
         # fallback for a closed tab, preferring an agent match if one exists.
         # A tab's own id outlives the agent running in it: the pane
-        # stays open, at a plain shell, long after `claude` exits. An
-        # exact match alone can't tell the two apart — only `agents_only`
-        # below does, via tabs_for — so a message that came from an
-        # agent needs the same check here, or it gets typed into
-        # whatever shell is now sitting in that same tab as a command.
+        # stays open, at a plain shell, long after `claude` exits — or
+        # hosts a different tool entirely after someone starts `agy` in
+        # the same tab later on. An exact match alone can't tell either
+        # case apart from the one true match — only `agents_only` plus
+        # `agent` below do, via tabs_for — so a message that came from an
+        # agent needs the same two checks here, or a stale binding from
+        # back when the pane ran a different tool sends the reply into
+        # whatever is sitting in that tab now, permanently, since the
+        # binding is otherwise trusted forever once learned.
         def resolve_session(chat_id, target)
           exact = registry.refresh.find(learned_session_id(target))
-          return exact if exact && !exact.terminalless? && (!target["from_agent"] || exact.agent?)
+          return exact if exact && !exact.terminalless? && (!target["from_agent"] || agent_match?(exact, target))
 
           matching = tabs_for(target["cwd"], agents_only: target["from_agent"], agent: target["agent"])
           return matching.first if matching.size == 1
@@ -260,6 +264,15 @@ module AgentsControl
         def learned_session_id(target) = @store.get(agent_session_key(target["session_id"])) || target["session_id"]
 
         def agent_session_key(hook_session_id) = "agent_session:#{hook_session_id}"
+
+        # An older target (from before "agent" was recorded on it) names
+        # no tool, so any agent in the pane still counts as a match —
+        # that's the pre-existing exact.agent? behavior, kept as-is.
+        def agent_match?(session, target)
+          return session.agent? if target["agent"].to_s.empty?
+
+          session.agent? && session.agent.to_s == target["agent"].to_s
+        end
 
         # Two real tabs sharing a cwd can't be told apart by directory
         # alone — whichever one the chat was already talking to wins.
@@ -284,7 +297,8 @@ module AgentsControl
         end
 
         def disambiguation_button(session, target, text)
-          payload = { "action" => "disambiguate", "hook_session_id" => target["session_id"],
+          payload = { "action" => "disambiguate",
+                      "hook_session_id" => target["hook_session_id"] || target["session_id"],
                       "session_id" => session.id, "text" => text }
           { text: session.tty.to_s.sub(%r{\A/dev/}, ""), callback_data: @store.put(payload, ttl: 600) }
         end
@@ -1011,7 +1025,8 @@ module AgentsControl
           id = sent.is_a?(Hash) ? sent["message_id"] : nil
           return unless id
 
-          target = { "session_id" => session.id, "cwd" => session.cwd, "label" => session.label }
+          target = { "session_id" => session.id, "cwd" => session.cwd, "label" => session.label,
+                     "agent" => session.agent.to_s, "from_agent" => session.agent? }
           @store.put(target, ttl: REPLY_TARGET_TTL, key: "reply:#{chat_id}:#{id}")
           @store.put(target, ttl: REPLY_TARGET_TTL, key: last_target_key(chat_id))
         end
