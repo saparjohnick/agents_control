@@ -42,8 +42,7 @@ module AgentsControl
       provider = writable.first
       raise Error, "no secret storage available" unless provider
 
-      provider.set(key.to_s, value)
-      provider
+      provider.set(key.to_s, value) ? provider : nil
     end
 
     def delete(key)
@@ -203,6 +202,7 @@ module AgentsControl
 
         def initialize(path: self.class.path)
           @path = path
+          @mutex = Mutex.new
         end
 
         def name = "file #{@path} (0600)"
@@ -213,27 +213,19 @@ module AgentsControl
 
         def insecure? = true
 
-        def get(key) = read[key]
+        def get(key) = @mutex.synchronize { read[key] }
 
         def set(key, value)
-          data = read.merge(key => value)
-          FileUtils.mkdir_p(::File.dirname(@path))
-
-          # Permissions are set before writing: otherwise there's a window
-          # between file creation and chmod where the secret is
-          # world-readable.
-          ::File.open(@path, ::File::WRONLY | ::File::CREAT | ::File::TRUNC, 0o600) do |file|
-            file.write(JSON.generate(data))
-          end
-
-          true
+          @mutex.synchronize { set_all(read.merge(key => value)) }
         end
 
         def delete(key)
-          data = read
-          return false unless data.key?(key)
+          @mutex.synchronize do
+            data = read
+            return false unless data.key?(key)
 
-          set_all(data.except(key))
+            set_all(data.except(key))
+          end
         end
 
         private
@@ -248,11 +240,18 @@ module AgentsControl
         end
 
         def set_all(data)
-          ::File.open(@path, ::File::WRONLY | ::File::CREAT | ::File::TRUNC, 0o600) do |file|
+          FileUtils.mkdir_p(::File.dirname(@path))
+          temporary = "#{@path}.#{Process.pid}.#{Thread.current.object_id}.tmp"
+
+          # Permissions are set before writing and swapped atomically via rename
+          # so the file never exists at a permissive mode or half-written state.
+          ::File.open(temporary, ::File::WRONLY | ::File::CREAT | ::File::TRUNC, 0o600) do |file|
             file.write(JSON.generate(data))
           end
-
+          ::File.rename(temporary, @path)
           true
+        ensure
+          FileUtils.rm_f(temporary) if temporary && ::File.exist?(temporary)
         end
       end
     end

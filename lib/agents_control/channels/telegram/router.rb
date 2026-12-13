@@ -158,6 +158,8 @@ module AgentsControl
         def registry = Thread.current[:registry] || @registry
 
         def allowed?(chat_id)
+          return false if chat_id.nil? || chat_id.to_s.empty?
+
           allowed = @config.get("telegram.allowed_chat_ids", [])
 
           allowed.map(&:to_s).include?(chat_id.to_s)
@@ -171,9 +173,10 @@ module AgentsControl
           return receive(chat_id, message, attachment) if attachment
 
           text = message["text"].to_s.strip
+          return if text.empty?
 
           replied = message["reply_to_message"]
-          if replied && !text.empty?
+          if replied
             # Checked before answer_by_reply, which would otherwise take
             # the passphrase for something to type into a pane — and a
             # passphrase typed into a terminal is a passphrase in the
@@ -193,7 +196,7 @@ module AgentsControl
 
           return compose_answer(chat_id, text) if composing?(chat_id) && !text.start_with?("/")
 
-          if !text.empty? && !text.start_with?("/") && (target = @store.get(last_target_key(chat_id)))
+          if !text.start_with?("/") && (target = @store.get(last_target_key(chat_id)))
             return answer_target(chat_id, target, text)
           end
 
@@ -261,7 +264,11 @@ module AgentsControl
           tiebreak_by_last_interaction(chat_id, matching) || yield(matching)
         end
 
-        def learned_session_id(target) = @store.get(agent_session_key(target["session_id"])) || target["session_id"]
+        def learned_session_id(target)
+          (target["hook_session_id"] && @store.get(agent_session_key(target["hook_session_id"]))) ||
+            @store.get(agent_session_key(target["session_id"])) ||
+            target["session_id"]
+        end
 
         def agent_session_key(hook_session_id) = "agent_session:#{hook_session_id}"
 
@@ -306,9 +313,10 @@ module AgentsControl
         def resolve_disambiguation(chat_id, payload)
           session = registry.refresh.find(payload["session_id"])
           return say(chat_id, "That tab closed before you picked.") unless session
+          return say(chat_id, "That agent is no longer active there.") if session.terminalless? || !session.agent?
 
           @store.put(session.id, ttl: REPLY_TARGET_TTL, key: agent_session_key(payload["hook_session_id"]))
-          sent = execute(chat_id, session, payload["text"], show_result: !session.agent?)
+          sent = execute(chat_id, session, payload["text"], show_result: false)
           remember_reply(chat_id, sent, session)
         end
 
@@ -322,12 +330,15 @@ module AgentsControl
         # once that agent is gone, a shell left in the same folder is not
         # its successor, and the reply would be run there as a command.
         def tabs_for(cwd, agents_only: false, agent: nil)
+          return [] if cwd.to_s.empty?
+
           tabs = registry.sessions.reject(&:terminalless?)
 
           same = tabs.select { |s| s.cwd == cwd }
           unless same.empty?
             agents = same.select { |s| s.agent? && (agent.to_s.empty? || s.agent.to_s == agent.to_s) }
-            return agents.empty? && !agents_only ? same : agents
+            matched = agents.empty? && !agents_only ? same : agents
+            return matched unless matched.empty?
           end
 
           above = tabs.select do |s|
@@ -1007,15 +1018,32 @@ module AgentsControl
             callback_data: @store.put({ "action" => "getfile", "path" => path }, ttl: 600) }
         end
 
-        # No path restricted here, same as /run: anyone who can reach
-        # this chat can already `cat` anything via a shell.
         def send_file(chat_id, path)
           expanded = File.expand_path(path)
           return say(chat_id, "No such file:\n\n`#{path}`") unless File.file?(expanded)
+          return say(chat_id, "Refusing to send agents_control's own secret or config file.") if protected_file?(expanded)
 
           @api.send_document(chat_id: chat_id, path: expanded)
         rescue Api::Error, SystemCallError, ArgumentError => e
           say(chat_id, "Couldn't send that file: #{@api.redact(e.message)}")
+        end
+
+        def protected_file?(expanded)
+          resolved = File.realpath(expanded)
+          protected = [
+            Secrets::Providers::File.path,
+            Agents::ClaudeCode.settings_path,
+            Agents::Antigravity.hooks_path,
+            @config.path,
+            @store.path
+          ].compact.filter_map do |p|
+            File.exist?(p) ? File.realpath(p) : File.expand_path(p)
+          rescue SystemCallError
+            File.expand_path(p)
+          end
+          protected.include?(resolved) || protected.include?(expanded)
+        rescue SystemCallError
+          false
         end
 
         # Not necessarily an immediate reply, but whenever convenient — TTL 30 days, not a day.
@@ -1313,6 +1341,8 @@ module AgentsControl
 
         def log(message)
           @logger&.puts("[#{Time.now.strftime('%H:%M:%S')}] #{message}")
+        rescue StandardError
+          nil
         end
       end
     end

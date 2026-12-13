@@ -24,12 +24,14 @@ module AgentsControl
     # waiting at once.
     class Server
       HOST = "127.0.0.1"
+      MAX_BODY_BYTES = 10 * 1024 * 1024
 
       attr_reader :port, :secret
 
       def initialize(port: 0, secret: nil, logger: nil)
         @requested_port = port
-        @secret = secret || SecureRandom.hex(16)
+        value = secret.to_s
+        @secret = value.empty? ? SecureRandom.hex(16) : value
         @logger = logger
         @running = false
       end
@@ -87,6 +89,12 @@ module AgentsControl
             socket = @server.accept
           rescue IOError, Errno::EBADF
             break # the socket was closed by stop
+          rescue SystemCallError => e
+            break unless @running
+
+            log("accept failed: #{e.class}")
+            sleep(0.05)
+            next
           end
 
           Thread.new(socket) { |connection| serve(connection, &handler) }
@@ -94,12 +102,16 @@ module AgentsControl
       end
 
       def serve(socket, &handler)
-        request = read_request(socket)
-        return respond(socket, 400, {}) unless request
+        head = read_head(socket)
+        return respond(socket, 400, {}) unless head
 
-        return respond(socket, 403, {}) if from_browser?(request) || !authorized?(request)
+        return respond(socket, 403, {}) if from_browser?(head) || !authorized?(head)
 
-        result = handler.call(request[:path], request[:body])
+        length = head[:headers]["content-length"].to_i
+        return respond(socket, 413, {}) if length > MAX_BODY_BYTES
+
+        body = length.positive? ? socket.read(length).to_s : ""
+        result = handler.call(head[:path], parse(body))
         respond(socket, 200, result || {})
       rescue StandardError => e
         log("handling failed: #{e.class}: #{e.message}")
@@ -110,16 +122,12 @@ module AgentsControl
         socket.close unless socket.closed?
       end
 
-      def read_request(socket)
+      def read_head(socket)
         request_line = socket.gets
         return nil if request_line.nil?
 
         path = request_line.split[1].to_s
-        headers = read_headers(socket)
-        length = headers["content-length"].to_i
-        body = length.positive? ? socket.read(length).to_s : ""
-
-        { path: path, headers: headers, body: parse(body) }
+        { path: path, headers: read_headers(socket) }
       end
 
       def read_headers(socket)
@@ -191,7 +199,11 @@ module AgentsControl
         # The agent gave up without waiting. Happens — not our concern.
       end
 
-      def log(message) = @logger&.puts("[hooks] #{message}")
+      def log(message)
+        @logger&.puts("[hooks] #{message}")
+      rescue StandardError
+        nil
+      end
     end
   end
 end

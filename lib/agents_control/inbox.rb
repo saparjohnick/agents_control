@@ -118,9 +118,9 @@ module AgentsControl
     end
 
     def prepare
-      FileUtils.mkdir_p(@dir)
       # Logs and screenshots are exactly the kind of thing that carries
       # a token or a customer's name through in passing.
+      FileUtils.mkdir_p(@dir, mode: 0o700)
       File.chmod(0o700, @dir)
     end
 

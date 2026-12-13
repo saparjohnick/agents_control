@@ -5,6 +5,7 @@ require "openssl"
 require "timeout"
 require "json"
 require "uri"
+require "cgi"
 require "securerandom"
 
 module AgentsControl
@@ -185,10 +186,11 @@ module AgentsControl
         # and gets to decide part of a URL, so it doesn't get to smuggle
         # a "?" or a "../" into one.
         def file_url_for(file_path)
-          segments = file_path.to_s.split("/").reject(&:empty?).map { |part| URI::DEFAULT_PARSER.escape(part) }
+          segments = file_path.to_s.split("/").reject(&:empty?)
           raise Error, "getFile: refusing a path that escapes its directory" if segments.any? { |s| s == ".." }
 
-          URI("https://#{HOST}/file/bot#{@token}/#{segments.join('/')}")
+          escaped = segments.map { |part| CGI.escape(part).gsub("+", "%20") }
+          URI("https://#{HOST}/file/bot#{@token}/#{escaped.join('/')}")
         end
 
         # Drop nil fields: Telegram treats them as values that were actually passed.
@@ -232,7 +234,7 @@ module AgentsControl
               raise NetworkError, "download failed (HTTP #{response.code})" unless response.is_a?(Net::HTTPSuccess)
 
               written = 0
-              File.open(path, "wb") do |file|
+              File.open(path, File::WRONLY | File::CREAT | File::TRUNC | File::BINARY, 0o600) do |file|
                 response.read_body do |chunk|
                   written += chunk.bytesize
                   raise NetworkError, "the file is larger than expected" if max_bytes && written > max_bytes

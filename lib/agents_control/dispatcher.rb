@@ -171,6 +171,10 @@ module AgentsControl
       end
     end
 
-    def log(message) = @logger&.puts("[dispatcher] #{message}")
+    def log(message)
+      @logger&.puts("[dispatcher] #{message}")
+    rescue StandardError
+      nil
+    end
   end
 end

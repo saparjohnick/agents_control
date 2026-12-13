@@ -3,6 +3,7 @@
 require "net/http"
 require "json"
 require "rbconfig"
+require "io/console"
 
 module AgentsControl
   # Brings everything together: receiving hooks from agents and talking to Telegram.
@@ -26,6 +27,8 @@ module AgentsControl
       @logger = logger
       @reexec = reexec
       @executor = executor
+      @reload_mutex = Mutex.new
+      @reloading = false
 
       # Without this, output buffers until the process exits. Under
       # launchd that means an empty log for a daemon that's actually
@@ -47,6 +50,7 @@ module AgentsControl
     def start
       return false unless ready?
 
+      prune_store
       start_hooks
       start_anchors
       start_screen_watcher
@@ -198,17 +202,33 @@ module AgentsControl
     end
 
     # exec, not fork, into the same entry point and arguments this
-    # process started with.
+    # process started with. Guarded by a mutex so overlapping triggers
+    # (SIGHUP, AutoReloader, AutoUpdater) cannot race on stop/exec.
     def reload!
-      script = $PROGRAM_NAME
-      return log("couldn't find #{script} to restart into — restart by hand") unless File.exist?(script)
+      @reload_mutex.synchronize do
+        return if @reloading
 
-      failure = boot_failure(script)
-      return log("updated code doesn't start up — not restarting into it: #{failure}") if failure
+        script = $PROGRAM_NAME
+        return log("couldn't find #{script} to restart into — restart by hand") unless File.exist?(script)
 
-      log("restarting to pick up updated code")
-      stop
-      @reexec.call(RbConfig.ruby, script, *ARGV)
+        failure = boot_failure(script)
+        return log("updated code doesn't start up — not restarting into it: #{failure}") if failure
+
+        @reloading = true
+        log("restarting to pick up updated code")
+        stop
+        $stdin.cooked! if $stdin.tty? && $stdin.respond_to?(:cooked!)
+        @reexec.call(RbConfig.ruby, script, *ARGV)
+      end
+    rescue StandardError => e
+      @reloading = false
+      log("reload failed: #{e.class}: #{e.message}")
+    end
+
+    def prune_store
+      @store.prune
+    rescue StandardError => e
+      log("couldn't prune store: #{e.class}: #{e.message}")
     end
 
     # stop tears down hooks and the bot before exec runs — no going back
@@ -240,7 +260,11 @@ module AgentsControl
     # a different secret.
     def verify_hooks
       hook = Agents::ClaudeCode.own_hook
-      return log("couldn't find our own hooks in settings — events won't arrive") unless hook
+      unless hook
+        return if Agents::Antigravity.new.installed?
+
+        return log("couldn't find our own hooks in settings — events won't arrive")
+      end
 
       code = probe_hook(hook)
       return if code == 200
@@ -322,6 +346,10 @@ module AgentsControl
       false
     end
 
-    def log(message) = @logger.puts("[#{Time.now.strftime('%H:%M:%S')}] #{message}")
+    def log(message)
+      @logger&.puts("[#{Time.now.strftime('%H:%M:%S')}] #{message}")
+    rescue StandardError
+      nil
+    end
   end
 end

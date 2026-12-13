@@ -1380,6 +1380,67 @@ module AgentsControl
           assert_equal true, target["from_agent"]
         end
 
+        def test_empty_or_sticker_message_is_ignored_while_composing_or_idle
+          @store.put("q1", ttl: 60, key: "composing:#{OWNER}")
+
+          @router.handle({ "message" => { "chat" => { "id" => OWNER } } })
+
+          assert_empty @api.sent
+          assert @store.get("composing:#{OWNER}")
+        end
+
+        def test_nil_chat_id_is_rejected_even_when_config_has_nil_entry
+          cfg = Config.new({ "telegram" => { "allowed_chat_ids" => [nil, "", OWNER] } },
+                           path: File.join(@dir, "config.yml"))
+          router = Router.new(api: @api, store: @store, config: cfg, attachment_queue: FakeAttachmentQueue.new,
+                              registry: Registry.new(executor: FakeExecutor.new))
+
+          router.handle({ "message" => { "text" => "/agents" } })
+
+          assert_empty @api.sent
+        end
+
+        def test_getfile_refuses_to_send_credentials_or_hooks_files
+          FileUtils.mkdir_p(File.dirname(Secrets::Providers::File.path))
+          File.write(Secrets::Providers::File.path, '{"telegram_token":"secret"}')
+
+          @router.handle(incoming("/getfile #{Secrets::Providers::File.path}", chat_id: OWNER))
+
+          assert_includes @api.last_text, "Refusing to send"
+        end
+
+        def test_tabs_for_falls_back_to_parent_agent_when_same_cwd_only_has_plain_shell
+          parent_agy = Session.new(id: "TAB-PARENT", backend: :iterm2, tty: "/dev/ttys030",
+                                   cwd: "/tmp/proj", agent: :antigravity)
+          sub_shell = Session.new(id: "TAB-SHELL", backend: :iterm2, tty: "/dev/ttys031",
+                                  cwd: "/tmp/proj/sub", agent: nil, foreground_command: "zsh")
+          backend = RecordingBackend.new
+          router = Router.new(api: @api, store: @store, config: @config, attachment_queue: FakeAttachmentQueue.new,
+                              registry: FakeMultiRegistry.new([parent_agy, sub_shell], backend))
+          @store.put({ "session_id" => "HOOK-UUID-2", "cwd" => "/tmp/proj/sub", "label" => "sub",
+                       "agent" => "antigravity", "from_agent" => true }, key: "reply:#{OWNER}:555")
+
+          router.handle(reply_to("continue", 555, chat_id: OWNER))
+
+          assert_equal [["TAB-PARENT", "continue"], ["TAB-PARENT", ""]], backend.calls
+        end
+
+        def test_disambiguation_refuses_tab_after_agent_exited_to_shell
+          exited = Session.new(id: "TAB-SHELL", backend: :iterm2, tty: "/dev/ttys031",
+                               cwd: "/tmp/flightlog", agent: nil, foreground_command: "zsh")
+          backend = RecordingBackend.new
+          router = Router.new(api: @api, store: @store, config: @config, attachment_queue: FakeAttachmentQueue.new,
+                              registry: FakeMultiRegistry.new([exited], backend))
+          key = @store.put({ "action" => "disambiguate", "hook_session_id" => "HOOK-1",
+                             "session_id" => "TAB-SHELL", "text" => "rm -rf /tmp" }, ttl: 600)
+
+          router.handle(pressed(key, chat_id: OWNER))
+
+          assert_empty backend.calls
+          assert_nil @store.get("agent_session:HOOK-1")
+          assert_includes @api.last_text, "no longer active"
+        end
+
         # ── disambiguation buttons ──────────────────────────────────────
         #
         # A reply that needs a human to pick holds onto the text rather

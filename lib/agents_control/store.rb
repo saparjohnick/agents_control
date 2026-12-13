@@ -46,6 +46,16 @@ module AgentsControl
       key
     end
 
+    def put_if_absent(value, ttl: DEFAULT_TTL, key:)
+      write do |data|
+        existing = data[key]
+        return false if existing && !expired?(existing)
+
+        data[key] = { "value" => value, "expires_at" => now + ttl }
+        true
+      end
+    end
+
     def get(key)
       entry = read[key]
       return nil if entry.nil? || expired?(entry)
@@ -123,7 +133,7 @@ module AgentsControl
     # world-readable, at the process umask, before the chmod caught up.
     def save_file(data)
       FileUtils.mkdir_p(File.dirname(path))
-      temporary = "#{path}.#{Process.pid}.tmp"
+      temporary = "#{path}.#{Process.pid}.#{Thread.current.object_id}.tmp"
 
       File.open(temporary, "w", 0o600) { |file| file.write(JSON.generate(data)) }
       File.rename(temporary, path)

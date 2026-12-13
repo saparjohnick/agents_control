@@ -131,21 +131,26 @@ module AgentsControl
     def initialize(data = {}, path: self.class.path)
       @data = deep_merge(DEFAULTS, stringify(data))
       @path = path
+      @mutex = Mutex.new
     end
 
     # Reads via a dotted path: config.get("anchors.model").
     def get(key, default = nil)
-      key.to_s.split(".").reduce(@data) do |node, part|
-        return default unless node.is_a?(Hash) && node.key?(part)
+      @mutex.synchronize do
+        key.to_s.split(".").reduce(@data) do |node, part|
+          return default unless node.is_a?(Hash) && node.key?(part)
 
-        node[part]
+          node[part]
+        end
       end
     end
 
     def set(key, value)
-      parts = key.to_s.split(".")
-      leaf = parts[0..-2].reduce(@data) { |node, part| node[part] ||= {} }
-      leaf[parts.last] = value
+      @mutex.synchronize do
+        parts = key.to_s.split(".")
+        leaf = parts[0..-2].reduce(@data) { |node, part| node[part] ||= {} }
+        leaf[parts.last] = value
+      end
       self
     end
 
@@ -156,17 +161,19 @@ module AgentsControl
     # landing after it. The permission goes to the open call itself
     # instead, so the file never exists at any mode but 0600.
     def save
-      FileUtils.mkdir_p(File.dirname(path))
-      temporary = "#{path}.#{Process.pid}.tmp"
+      @mutex.synchronize do
+        FileUtils.mkdir_p(File.dirname(path))
+        temporary = "#{path}.#{Process.pid}.#{Thread.current.object_id}.tmp"
 
-      File.open(temporary, "w", 0o600) { |file| file.write(YAML.dump(@data)) }
-      File.rename(temporary, path)
+        File.open(temporary, "w", 0o600) { |file| file.write(YAML.dump(@data)) }
+        File.rename(temporary, path)
+      ensure
+        FileUtils.rm_f(temporary) if temporary && File.exist?(temporary)
+      end
       self
-    ensure
-      FileUtils.rm_f(temporary) if temporary && File.exist?(temporary)
     end
 
-    def to_h = @data
+    def to_h = @mutex.synchronize { deep_dup(@data) }
 
     private
 

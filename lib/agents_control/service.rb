@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "cgi"
 require "fileutils"
 require "rbconfig"
 
@@ -82,8 +83,8 @@ module AgentsControl
             <!-- Absolute paths are mandatory: launchd's PATH isn't yours. -->
             <key>ProgramArguments</key>
             <array>
-              <string>#{ruby}</string>
-              <string>#{script}</string>
+              <string>#{CGI.escapeHTML(ruby.to_s)}</string>
+              <string>#{CGI.escapeHTML(script.to_s)}</string>
               <string>daemon</string>
             </array>
 
@@ -98,14 +99,14 @@ module AgentsControl
             <true/>
 
             <key>StandardOutPath</key>
-            <string>#{log_path}</string>
+            <string>#{CGI.escapeHTML(log_path.to_s)}</string>
             <key>StandardErrorPath</key>
-            <string>#{log_path}</string>
+            <string>#{CGI.escapeHTML(log_path.to_s)}</string>
 
             <key>EnvironmentVariables</key>
             <dict>
               <key>PATH</key>
-              <string>#{safe_path}</string>
+              <string>#{CGI.escapeHTML(safe_path.to_s)}</string>
             </dict>
           </dict>
           </plist>
@@ -115,7 +116,7 @@ module AgentsControl
       # The same order as in binary lookup: version managers and ARM
       # brew ahead of the system directories.
       def safe_path
-        ["#{Dir.home}/.asdf/shims", "/opt/homebrew/bin", "/opt/homebrew/sbin",
+        ["#{Dir.home}/.asdf/shims", "#{Dir.home}/.rbenv/shims", "/opt/homebrew/bin", "/opt/homebrew/sbin",
          "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":")
       end
     end

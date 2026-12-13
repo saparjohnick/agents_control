@@ -252,7 +252,8 @@ module AgentsControl
     end
 
     def settings_menu
-      Channels::Telegram::SettingsMenu.new(store: @store, config: @config)
+      Channels::Telegram::SettingsMenu.new(store: @store, config: @config,
+                                           passphrase: Passphrase.new(secrets: @secrets))
     end
 
     # Showing human-readable names but requiring the internal name back
@@ -267,7 +268,10 @@ module AgentsControl
       Menu.new(output: @out).run(
         title: "⚙️ Settings",
         rows: -> { settings_menu.rows }
-      ) { |index| settings_menu.apply({ "key" => items[index][:key] }) }
+      ) do |index|
+        item = items[index]
+        settings_menu.apply({ "key" => item[:key] }) if item
+      end
     end
 
     # Accepts the short name, the full key, and the exact label a human
@@ -292,8 +296,11 @@ module AgentsControl
       value = ask_secret("Token from @BotFather: ")
       return say("Empty — nothing changed.") if value.empty?
 
-      @secrets.set(:telegram_token, value)
-      say("Saved to: #{@secrets.target.name}. Restart the console to apply it.")
+      if @secrets.set(:telegram_token, value)
+        say("Saved to: #{@secrets.target.name}. Restart the console to apply it.")
+      else
+        say("Couldn't save the token to #{@secrets.target.name}.")
+      end
     end
 
     def ask_secret(label)
@@ -314,18 +321,30 @@ module AgentsControl
 
     def hooks(argument)
       agents = [Agents::ClaudeCode.new, Agents::Antigravity.new]
+      action = argument.to_s.strip
+      timeout = @config.get("answers.reply_timeout", 600) + 60
+      secret = action == "install" ? ensure_hook_secret : nil
 
       agents.each do |agent|
-        case argument.to_s.strip
-        when "install" then say(agent.install!(hook_url, secret: hook_secret) ? "#{agent.key}: connected." : "#{agent.key}: couldn't connect.")
+        case action
+        when "install" then say(agent.install!(hook_url, secret: secret, timeout: timeout) ? "#{agent.key}: connected." : "#{agent.key}: couldn't connect.")
         when "uninstall" then say(agent.uninstall! ? "#{agent.key}: disconnected." : "#{agent.key}: couldn't disconnect.")
         else say("#{agent.key}: #{agent.installed? ? 'connected' : 'not connected'}.")
         end
+      rescue StandardError => e
+        say("#{agent.key}: #{e.message}")
       end
     end
 
     def hook_url = "http://127.0.0.1:#{@config.get('hooks.port', Daemon::DEFAULT_PORT)}"
 
-    def hook_secret = @secrets.get(:hook_secret)
+    def ensure_hook_secret
+      secret = @secrets.get(:hook_secret)
+      return secret if secret && !secret.empty?
+
+      secret = SecureRandom.hex(16)
+      @secrets.set(:hook_secret, secret)
+      secret
+    end
   end
 end

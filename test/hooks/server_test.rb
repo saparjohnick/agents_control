@@ -124,6 +124,40 @@ module AgentsControl
         assert_match(%r{\Ahttp://127\.0\.0\.1:\d+\z}, @server.url)
       end
 
+      def test_empty_secret_is_replaced_and_still_rejects_unauthenticated_posts
+        server = Server.new(port: 0, secret: "")
+        server.start { |_path, _payload| {} }
+
+        uri = URI("#{server.url}/Stop")
+        req = Net::HTTP::Post.new(uri)
+        req["Content-Type"] = "application/json"
+        req.body = "{}"
+        res = Net::HTTP.start(uri.host, uri.port) { |http| http.request(req) }
+
+        assert_equal 403, res.code.to_i
+      ensure
+        server&.stop
+      end
+
+      def test_unwritable_logger_still_answers_with_empty_decision_on_handler_failure
+        broken_logger = Object.new
+        def broken_logger.puts(_msg) = raise(Errno::EPIPE, "broken pipe")
+        server = Server.new(port: 0, secret: "s3cret", logger: broken_logger)
+        server.start { |_path, _payload| raise "boom" }
+
+        uri = URI("#{server.url}/Stop")
+        req = Net::HTTP::Post.new(uri)
+        req["Content-Type"] = "application/json"
+        req["Authorization"] = "Bearer s3cret"
+        req.body = "{}"
+        res = Net::HTTP.start(uri.host, uri.port) { |http| http.request(req) }
+
+        assert_equal 200, res.code.to_i
+        assert_equal "{}", res.body
+      ensure
+        server&.stop
+      end
+
       private
 
       def start(&handler) = @server.start(&handler)

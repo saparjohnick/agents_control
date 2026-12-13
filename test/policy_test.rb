@@ -79,5 +79,11 @@ module AgentsControl
     def test_the_reason_names_the_target_being_deleted
       assert_includes Policy.check("rm -rf /usr").reason, "/usr"
     end
+
+    def test_chained_and_subshell_recursive_deletes_are_caught
+      assert Policy.check("rm -rf /;").confirm?
+      assert Policy.check("echo hi && rm -rf ~&&ls").confirm?
+      assert Policy.check('sh -c "rm -rf /"').confirm?
+    end
   end
 end

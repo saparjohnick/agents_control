@@ -148,8 +148,10 @@ module AgentsControl
           updates = @api.get_updates(offset: offset, timeout: @config.get("telegram.poll_timeout", 30))
 
           updates.each do |update|
-            handle(update)
+            # Persist the new offset before handling so a self-triggered /reload
+            # cannot re-consume the same update in an infinite restart loop.
             self.offset = update["update_id"] + 1
+            handle(update)
           end
         end
 

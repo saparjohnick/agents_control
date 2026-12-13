@@ -70,6 +70,22 @@ module AgentsControl
           assert_equal 12, @store.get(Bot::OFFSET_KEY)
         end
 
+        def test_offset_is_persisted_before_update_handler_runs
+          observed_offset = nil
+          api = ScriptedApi.new([update(25)])
+          store = @store
+          router = Object.new
+          router.define_singleton_method(:handle) { |_u| observed_offset = store.get(Bot::OFFSET_KEY) }
+          bot = build(api, router)
+
+          bot.start
+          wait_until { observed_offset }
+          bot.stop
+          bot.wait
+
+          assert_equal 26, observed_offset
+        end
+
         # A broken update is skipped, not retried forever: otherwise one
         # poison message would wedge the bot permanently.
         def test_a_broken_update_does_not_wedge_the_queue

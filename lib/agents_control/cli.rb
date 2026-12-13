@@ -66,7 +66,10 @@ module AgentsControl
       me = verify(api)
       return unless me
 
-      secrets.set(:telegram_token, token)
+      unless secrets.set(:telegram_token, token)
+        return say("Couldn't save the token to #{secrets.target.name}.", :red)
+      end
+
       say("Token saved: #{secrets.target.name}", :green)
       publish_commands(api)
 
@@ -183,8 +186,11 @@ module AgentsControl
     # argv array, not a shell string: no reason to trust a shell to
     # parse a port number pulled from config.
     def signal_daemon(signal, verb, action)
+      lsof = Which.find("lsof")
+      return say("lsof not found — cannot locate running daemon.", :red) unless lsof
+
       port = config.get("hooks.port", Daemon::DEFAULT_PORT).to_i
-      out, = Open3.capture3("lsof", "-nP", "-iTCP:#{port}", "-sTCP:LISTEN", "-t")
+      out, = Open3.capture3(lsof, "-nP", "-iTCP:#{port}", "-sTCP:LISTEN", "-t")
       pids = out.split
       return say("Nothing is running.", :yellow) if pids.empty?
 
@@ -285,9 +291,10 @@ module AgentsControl
       url = "http://127.0.0.1:#{config.get('hooks.port', Daemon::DEFAULT_PORT)}"
       secret = secrets.get(:hook_secret) || SecureRandom.hex(16)
       secrets.set(:hook_secret, secret)
+      timeout = config.get("answers.reply_timeout", 600) + 60
 
       agents.each do |agent|
-        agent.install!(url, secret: secret)
+        agent.install!(url, secret: secret, timeout: timeout)
         say("#{agent.key}: connected on #{url}", :green)
       rescue StandardError => e
         say("#{agent.key}: #{e.message}", :red)

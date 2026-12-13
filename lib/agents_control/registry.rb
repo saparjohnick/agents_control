@@ -58,7 +58,9 @@ module AgentsControl
       self
     end
 
-    def available_backends = backends.select(&:available?)
+    def available_backends
+      @mutex.owned? ? backends.select(&:available?) : @mutex.synchronize { backends.select(&:available?) }
+    end
 
     private
 
