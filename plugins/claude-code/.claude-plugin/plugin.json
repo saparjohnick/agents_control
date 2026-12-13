@@ -9,6 +9,7 @@
   },
   "homepage": "https://github.com/saparjohnick/agents_control",
   "repository": "https://github.com/saparjohnick/agents_control",
+  "documentationUrl": "https://github.com/saparjohnick/agents_control#readme",
   "license": "Apache-2.0",
   "icon": "./.claude-plugin/icon.jpg",
   "keywords": ["telegram", "remote-control", "notifications", "iterm2", "tmux", "claude-code", "antigravity"],
