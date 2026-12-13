@@ -1,0 +1,16 @@
+{
+  "name": "agents-control",
+  "displayName": "agents_control",
+  "description": "Remote-control your terminal AI agents (Claude Code, Antigravity CLI, Codex) from Telegram: get notified and reply when they stop for input or wait on a prompt — even away from your desk.",
+  "version": "0.6.1",
+  "author": {
+    "name": "Sapar Kurmanov",
+    "url": "https://github.com/saparjohnick"
+  },
+  "homepage": "https://github.com/saparjohnick/agents_control",
+  "repository": "https://github.com/saparjohnick/agents_control",
+  "license": "Apache-2.0",
+  "icon": "./.claude-plugin/icon.png",
+  "keywords": ["telegram", "remote-control", "notifications", "iterm2", "tmux", "claude-code", "antigravity"],
+  "skills": ["./skills/"]
+}

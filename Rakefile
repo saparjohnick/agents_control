@@ -20,7 +20,8 @@ MANIFESTS = [
   ".claude-plugin/plugin.json",
   ".claude-plugin/marketplace.json",
   ".antigravity-plugin/plugin.json",
-  ".codex-plugin/plugin.json"
+  ".codex-plugin/plugin.json",
+  "plugins/claude-code/.claude-plugin/plugin.json"
 ].freeze
 
 # The body of one version's entry, without its own heading — gh adds
