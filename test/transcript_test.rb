@@ -182,5 +182,35 @@ module AgentsControl
       assert_equal ["#{Fixtures::CWD}/app.rb", "#{Fixtures::CWD}/Gemfile"],
                    Transcript.new(@path).recent_files
     end
+
+    def test_skips_non_hash_json_values_and_unclosed_user_request
+      lines = [
+        "null",
+        "123",
+        '["array"]',
+        { "type" => "assistant", "message" => "not-a-hash" }.to_json,
+        { "type" => "USER_INPUT", "content" => "<USER_REQUEST>  unfinished body" }.to_json
+      ].join("\n")
+      File.write(@path, lines)
+
+      entries = Transcript.new(@path).last(10)
+
+      assert_equal [{ role: "user", text: "<USER_REQUEST>  unfinished body" }], entries
+      assert_nil Transcript.new(@path).last_assistant_text
+      assert_empty Transcript.new(@path).recent_files
+    end
+
+    def test_directory_path_does_not_count_as_existing_transcript
+      refute_predicate Transcript.new(@dir), :exists?
+    end
+
+    def test_last_assistant_text_survives_final_line_larger_than_tail_window
+      huge = { "type" => "PLANNER_RESPONSE", "content" => "x" * (Transcript::TAIL_BYTES + 4096) }.to_json
+      File.write(@path, "#{Fixtures::AGY_TRANSCRIPT_LINES}\n#{huge}\n")
+
+      text = Transcript.new(@path).last_assistant_text
+
+      assert_equal Transcript::TAIL_BYTES + 4096, text.length
+    end
   end
 end

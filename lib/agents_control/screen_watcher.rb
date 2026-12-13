@@ -70,10 +70,17 @@ module AgentsControl
     rescue StandardError => e
       log("failure: #{e.class}: #{e.message}")
     ensure
-      sleep(interval) if @running
+      sleep(safe_interval) if @running
     end
 
     private
+
+    def safe_interval
+      value = interval.to_f
+      value.positive? ? value : 20
+    rescue StandardError
+      20
+    end
 
     def enabled? = @config.get("terminal.watch_menus", true)
 
@@ -135,9 +142,17 @@ module AgentsControl
       end
 
       return nil if options.size < 2
-      return nil unless lines[(end_index + 1)..].to_a.any? { |line| line.match?(AGY_CARD_FOOTER) }
+      return nil unless card_footer_below?(lines, end_index)
 
       { header: extract_card_header(lines, start), options: options, kind: :numbered }
+    end
+
+    def card_footer_below?(lines, end_index)
+      lines[(end_index + 1)..].to_a.each do |line|
+        return false if line.match?(HORIZONTAL_RULE)
+        return true if line.match?(AGY_CARD_FOOTER)
+      end
+      false
     end
 
     def parse_agy_trust_card(lines)
@@ -243,7 +258,7 @@ module AgentsControl
 
     def card_buttons(session, card)
       rows = card[:options].each_with_index.map do |option, i|
-        payload = if card[:kind] == :numbered
+        payload = if card[:kind] == :numbered && i < 9
                     { "action" => "card_choice", "session_id" => session.id,
                       "key" => (i + 1).to_s, "newline" => false, "label" => option }
                   elsif i.zero?

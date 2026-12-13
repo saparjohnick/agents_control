@@ -302,6 +302,15 @@ module AgentsControl
       watcher.tick
     end
 
+    def test_ignores_unified_diff_lines_without_leading_space_and_parses_offset_zone
+      diff = "+RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 167h34m54s."
+      build(diff).tick
+      assert_empty @api.sent
+
+      build("5-hour limit reached - resets 3pm (UTC+2)").tick
+      assert_equal 1, @api.sent.size
+    end
+
     private
 
     def session

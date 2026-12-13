@@ -382,6 +382,20 @@ module AgentsControl
                    rows.flatten.map { |b| b[:text] }
     end
 
+    def test_antigravity_list_separated_from_footer_by_horizontal_rule_does_not_trigger
+      prose = <<~SCREEN
+        > 1. Listed option in output
+          2. Second option in output
+        ────────────────────────────────────────────────────────────────────────
+        Use arrow keys in your terminal
+      SCREEN
+      agy = session(agent: :antigravity)
+
+      watcher_with(FakeBackend.new(prose), session: agy).tick
+
+      assert_empty @api.sent
+    end
+
     def test_antigravity_card_header_includes_tool_directory_and_hash
       agy = session(agent: :antigravity)
       watcher_with(FakeBackend.new(AGY_COMMAND_CARD), session: agy).tick

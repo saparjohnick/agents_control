@@ -26,7 +26,7 @@ module AgentsControl
       # ever changes, this method just returns an empty transcript
       # instead of breaking its caller.
       def for_cwd(cwd, root: PROJECTS)
-        return new(nil) if cwd.to_s.empty?
+        return new(nil) if cwd.to_s.empty? || %w[. ..].include?(cwd.to_s)
 
         directory = File.join(root, slug(cwd))
         new(newest_in(directory))
@@ -46,7 +46,7 @@ module AgentsControl
       @path = path
     end
 
-    def exists? = @path && File.exist?(@path)
+    def exists? = @path && File.file?(@path)
 
     # The last N messages as [{role:, text:}].
     def last(count = 6)
@@ -72,6 +72,8 @@ module AgentsControl
 
       tail.each_line.reverse_each do |line|
         entry = JSON.parse(line)
+        next unless entry.is_a?(Hash)
+
         text = assistant_prose(entry)
         return text if text && !text.empty?
       rescue JSON::ParserError
@@ -97,10 +99,25 @@ module AgentsControl
 
     private
 
+    MAX_TAIL_BYTES = 2 * 1024 * 1024
+
     def tail
       size = File.size(@path)
-      offset = [size - TAIL_BYTES, 0].max
+      return "" if size.zero?
 
+      window = TAIL_BYTES
+      loop do
+        offset = [size - window, 0].max
+        chunk = read_tail_chunk(offset)
+        return chunk if !chunk.empty? || offset.zero? || window >= MAX_TAIL_BYTES
+
+        window = [window * 2, MAX_TAIL_BYTES].min
+      end
+    rescue SystemCallError
+      ""
+    end
+
+    def read_tail_chunk(offset)
       File.open(@path, "rb") do |file|
         file.seek(offset)
         # The first line after the offset is almost certainly cut off — discard it.
@@ -112,6 +129,8 @@ module AgentsControl
     def parse(raw)
       raw.each_line.filter_map do |line|
         entry = JSON.parse(line)
+        next unless entry.is_a?(Hash)
+
         parsed = extract_entry(entry)
         next if parsed.nil? || parsed[:text].empty?
 
@@ -127,27 +146,36 @@ module AgentsControl
         { role: "user", text: unwrap_user_request(entry["content"]) }
       when "PLANNER_RESPONSE"
         parts = [entry["content"].to_s.strip]
-        parts.concat(Array(entry["tool_calls"]).filter_map { |tc| "→ #{tc['name']}" if tc.is_a?(Hash) && tc["name"] })
+        calls = entry["tool_calls"]
+        parts.concat(calls.filter_map { |tc| "→ #{tc['name']}" if tc.is_a?(Hash) && tc["name"] }) if calls.is_a?(Array)
         { role: "assistant", text: parts.reject(&:empty?).join("\n").strip }
       else
         text = extract(entry)
         return nil if text.nil? || text.empty?
 
-        { role: entry["type"] || entry.dig("message", "role"), text: text }
+        { role: entry["type"] || message_hash(entry)["role"], text: text }
       end
     end
 
     def unwrap_user_request(content)
       raw = content.to_s
-      match = raw.match(%r{<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>}m)
-      (match ? match[1] : raw).strip
+      open = raw.index("<USER_REQUEST>")
+      close = open && raw.index("</USER_REQUEST>", open + 14)
+      return raw.strip unless open && close
+
+      raw[(open + 14)...close].strip
+    end
+
+    def message_hash(entry)
+      msg = entry["message"]
+      msg.is_a?(Hash) ? msg : {}
     end
 
     # Content is either a string or an array of blocks; tool calls are
     # shown by name, not as the full argument JSON — a notification needs
     # to convey what's happening, not reproduce the call.
     def extract(entry)
-      content = entry.dig("message", "content")
+      content = message_hash(entry)["content"]
 
       case content
       when String then content
@@ -157,6 +185,8 @@ module AgentsControl
 
     def extract_blocks(blocks)
       blocks.filter_map do |block|
+        next unless block.is_a?(Hash)
+
         case block["type"]
         when "text" then block["text"]
         when "tool_use" then "→ #{block['name']}"
@@ -167,7 +197,9 @@ module AgentsControl
     def touched_file_paths(raw)
       raw.each_line.flat_map do |line|
         entry = JSON.parse(line)
-        blocks = entry.dig("message", "content")
+        next [] unless entry.is_a?(Hash)
+
+        blocks = message_hash(entry)["content"]
         calls = entry["tool_calls"]
 
         paths = blocks.is_a?(Array) ? blocks.filter_map { |block| touched_file_path(block) } : []
@@ -178,9 +210,10 @@ module AgentsControl
     end
 
     def touched_file_path(block)
-      return nil unless block["type"] == "tool_use" && SINGLE_FILE_TOOLS.include?(block["name"])
+      return nil unless block.is_a?(Hash) && block["type"] == "tool_use" && SINGLE_FILE_TOOLS.include?(block["name"])
 
-      path = block.dig("input", "file_path")
+      input = block["input"]
+      path = input.is_a?(Hash) ? input["file_path"] : nil
       path unless path.to_s.empty?
     end
 
@@ -201,11 +234,11 @@ module AgentsControl
       return entry["content"].to_s.strip if entry["type"] == "PLANNER_RESPONSE"
       return nil unless entry["type"] == "assistant"
 
-      content = entry.dig("message", "content")
+      content = message_hash(entry)["content"]
       return content.strip if content.is_a?(String)
       return nil unless content.is_a?(Array)
 
-      content.filter_map { |b| b["text"] if b["type"] == "text" }.join("\n").strip
+      content.filter_map { |b| b["text"] if b.is_a?(Hash) && b["type"] == "text" }.join("\n").strip
     end
 
     def prefix(role)

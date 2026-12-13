@@ -22,7 +22,7 @@ module AgentsControl
     PATTERN = /(?:\b(?:limits?|quota)\b.{0,40}?\b(?:reached|hit|exceeded|exhausted)\b|\bhit\b.{0,30}?\blimit\b).{0,100}?\bresets?\b\s*(?:at\s+)?(.+?)\.?\s*$/i
 
     # Lines from diffs, code, comments, or quoted snippets on screen.
-    CODE_OR_DIFF_LINE = /\A\s*(?:[+\-]\s|#|\/\/|def\s|class\s|assert|build\(|PATTERN\b)/
+    CODE_OR_DIFF_LINE = /\A\s*(?:[+\-](?!--|\+\+)(?:\s|[A-Z0-9_"'])|#|\/\/|def\s|class\s|assert|build\(|PATTERN\b)/
     QUOTED_RESET = /(?:^|[\s=(\[,:])(["'])(?:(?!\1).)*\bresets?\b/i
 
     # Relative countdowns ("in 167h34m54s", "in 4h 30m", "in 2d 3h").
@@ -31,7 +31,7 @@ module AgentsControl
     # A timezone in parentheses at the end of the line, if present — for
     # display to the human. Not accounted for programmatically: Time.parse
     # treats the time as local to the machine the daemon runs on.
-    ZONE = /\(([\w\/]+)\)\s*\z/
+    ZONE = /\(([\w\/:+-]+)\)\s*\z/
 
     # A month name in the rest of the line distinguishes a bare time of
     # day ("3pm", today or tomorrow) from a weekly-limit date ("Oct 9").
@@ -69,10 +69,17 @@ module AgentsControl
     rescue StandardError => e
       log("failure: #{e.class}: #{e.message}")
     ensure
-      sleep(@interval) if @running
+      sleep(safe_interval) if @running
     end
 
     private
+
+    def safe_interval
+      value = @interval.to_f
+      value.positive? ? value : 60
+    rescue StandardError
+      60
+    end
 
     def now = @clock.call
 
