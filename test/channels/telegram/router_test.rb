@@ -1140,7 +1140,7 @@ module AgentsControl
         # message_id — this must not dead-end with "I don't remember" when
         # the conversation's last session is known, same as deliver_file's
         # fallback chain for a replied attachment.
-        def test_a_reply_with_no_stored_target_falls_back_to_the_last_message
+        def test_a_reply_to_the_users_own_message_falls_back_to_the_last_message
           tab_a = Session.new(id: "TAB-A", backend: :iterm2, tty: "/dev/ttys030",
                               cwd: "/tmp/flightlog", agent: :claude_code)
           backend = RecordingBackend.new
@@ -1148,10 +1148,30 @@ module AgentsControl
                               registry: FakeMultiRegistry.new([tab_a], backend))
           @store.put({ "session_id" => "TAB-A", "cwd" => "/tmp/flightlog", "label" => "flightlog" }, key: "last:#{OWNER}")
 
-          router.handle(reply_to("no, keep the original shape", 999, chat_id: OWNER))
+          router.handle(reply_to("no, keep the original shape", 999, chat_id: OWNER, from_bot: false))
 
           refute_includes @api.last_text.to_s, "don't remember"
           assert_equal [["TAB-A", "no, keep the original shape"], ["TAB-A", ""]], backend.calls
+        end
+
+        # A reply quoting a *bot* message whose target was lost (expired,
+        # or from before this was tracked) names a specific conversation —
+        # one that may well not be the one that last spoke. Falling back
+        # to "last" there would risk typing a correction for one project
+        # into whatever unrelated session happens to be last active, so
+        # this must keep refusing instead of guessing.
+        def test_a_reply_to_an_untracked_bot_message_does_not_guess_the_last_session
+          tab_a = Session.new(id: "TAB-A", backend: :iterm2, tty: "/dev/ttys030",
+                              cwd: "/tmp/flightlog", agent: :claude_code)
+          backend = RecordingBackend.new
+          router = Router.new(api: @api, store: @store, config: @config, attachment_queue: FakeAttachmentQueue.new,
+                              registry: FakeMultiRegistry.new([tab_a], backend))
+          @store.put({ "session_id" => "TAB-A", "cwd" => "/tmp/flightlog", "label" => "flightlog" }, key: "last:#{OWNER}")
+
+          router.handle(reply_to("revert that", 999, chat_id: OWNER, from_bot: true))
+
+          assert_includes @api.last_text.to_s, "don't remember"
+          assert_empty backend.calls
         end
 
         # Reproduces a real report: tapping a tab's focus button switched
@@ -2384,9 +2404,10 @@ module AgentsControl
           { "message" => { "chat" => { "id" => chat_id }, "text" => text } }
         end
 
-        def reply_to(text, message_id, chat_id:)
+        def reply_to(text, message_id, chat_id:, from_bot: true)
           { "message" => { "chat" => { "id" => chat_id }, "text" => text,
-                            "reply_to_message" => { "message_id" => message_id } } }
+                            "reply_to_message" => { "message_id" => message_id,
+                                                     "from" => { "is_bot" => from_bot } } } }
         end
 
         def pressed(data, chat_id:)

@@ -210,14 +210,20 @@ module AgentsControl
         # open hook — this works even for terminalless sessions.
         # Otherwise the text is typed into the tab, found via target.
         #
-        # A reply with no mapped target (quoting a message that was never
-        # a tracked bot message — one of the user's own, say, which is
-        # easy to tap by mistake in a long thread) isn't "nowhere to go":
-        # it almost always still means "continue the last conversation",
-        # same as a bare follow-up — see deliver_file's identical fallback
-        # chain for the attachment case.
+        # A reply quoting one of the user's *own* messages never had a
+        # target to begin with (reply: is only ever written for messages
+        # the bot sent) — easy to do by mistake in a thread mixing several
+        # projects, and it almost always still means "continue the last
+        # conversation", same as a bare follow-up (see deliver_file's
+        # identical fallback chain for the attachment case). A reply
+        # quoting a bot message that has no target is different: the user
+        # pointed at a *specific* other conversation, which may well not
+        # be the last one — guessing "last" there risks silently typing
+        # into an unrelated project's session, so that case keeps the
+        # honest dead-end instead.
         def answer_by_reply(chat_id, replied, text)
-          target = @store.get("reply:#{chat_id}:#{replied['message_id']}") || @store.get(last_target_key(chat_id))
+          target = @store.get("reply:#{chat_id}:#{replied['message_id']}")
+          target ||= @store.get(last_target_key(chat_id)) if replied.dig("from", "is_bot") == false
           return say(chat_id, "I don't remember which session that message was about.") unless target
 
           answer_target(chat_id, target, text)
