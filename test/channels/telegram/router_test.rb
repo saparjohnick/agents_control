@@ -1134,6 +1134,26 @@ module AgentsControl
           assert_equal [["TAB-B", "continue"], ["TAB-B", ""]], backend.calls
         end
 
+        # Reproduces a real report: a correction typed as a reply to one of
+        # the user's own earlier messages (easy to tap by mistake in a
+        # thread mixing several projects) has no stored target under that
+        # message_id — this must not dead-end with "I don't remember" when
+        # the conversation's last session is known, same as deliver_file's
+        # fallback chain for a replied attachment.
+        def test_a_reply_with_no_stored_target_falls_back_to_the_last_message
+          tab_a = Session.new(id: "TAB-A", backend: :iterm2, tty: "/dev/ttys030",
+                              cwd: "/tmp/flightlog", agent: :claude_code)
+          backend = RecordingBackend.new
+          router = Router.new(api: @api, store: @store, config: @config, attachment_queue: FakeAttachmentQueue.new,
+                              registry: FakeMultiRegistry.new([tab_a], backend))
+          @store.put({ "session_id" => "TAB-A", "cwd" => "/tmp/flightlog", "label" => "flightlog" }, key: "last:#{OWNER}")
+
+          router.handle(reply_to("no, keep the original shape", 999, chat_id: OWNER))
+
+          refute_includes @api.last_text.to_s, "don't remember"
+          assert_equal [["TAB-A", "no, keep the original shape"], ["TAB-A", ""]], backend.calls
+        end
+
         # Reproduces a real report: tapping a tab's focus button switched
         # the terminal, but a plain follow-up message kept going to
         # whichever session had spoken last over the hook — focusing a
