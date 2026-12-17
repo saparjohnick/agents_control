@@ -69,6 +69,14 @@ module AgentsControl
         assert_nil @agent.to_event(Fixtures.hook("PostToolBatch"))
       end
 
+      # Threaded through from Hooks::Server so Channel can match the
+      # exact tab a hook fired from (see TerminalId), not just cwd/agent.
+      def test_to_event_carries_the_captured_terminal_id
+        event = @agent.to_event(Fixtures::HOOK_STOP, terminal_id: "w0t1p2:UUID")
+
+        assert_equal "w0t1p2:UUID", event.terminal_id
+      end
+
       # ── building responses ────────────────────────────────────────────
 
       # A reply like this comes back to the agent as user input, and the
@@ -225,6 +233,20 @@ module AgentsControl
         hook = JSON.parse(File.read(@settings))["hooks"]["Stop"][0]["hooks"][0]
 
         assert_equal "Bearer s3cret", hook.dig("headers", "Authorization")
+      end
+
+      # ITERM_SESSION_ID/TMUX_PANE belong to the shell Claude Code itself
+      # runs in — exactly the process Claude Code's own header
+      # interpolation draws from — so this is how the exact tab a hook
+      # fired from reaches us at all (see TerminalId).
+      def test_install_adds_terminal_id_headers_for_exact_tab_matching
+        @agent.install!("http://127.0.0.1:47653")
+
+        hook = JSON.parse(File.read(@settings))["hooks"]["Stop"][0]["hooks"][0]
+
+        assert_equal "$ITERM_SESSION_ID", hook.dig("headers", "x-iterm-session")
+        assert_equal "$TMUX_PANE", hook.dig("headers", "x-tmux-pane")
+        assert_equal %w[ITERM_SESSION_ID TMUX_PANE], hook["allowedEnvVars"]
       end
 
       # Claude Code waits longer than the documented 600 seconds.

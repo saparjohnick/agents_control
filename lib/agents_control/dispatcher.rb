@@ -26,11 +26,11 @@ module AgentsControl
 
     # Returns the hook response body. An empty hash means "no decision" —
     # the agent behaves as it would without us.
-    def handle(payload)
+    def handle(payload, terminal_id: nil)
       agent = @agents.find { |candidate| candidate.class.handles?(payload) }
       return {} unless agent
 
-      event = agent.to_event(payload)
+      event = agent.to_event(payload, terminal_id: terminal_id)
       return {} unless event
 
       remember_session(event)

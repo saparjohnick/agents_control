@@ -54,13 +54,13 @@ module AgentsControl
 
       def capabilities = %i[push blocking_reply]
 
-      def to_event(payload)
+      def to_event(payload, terminal_id: nil)
         return nil if subagent_event?(payload)
 
         case payload["hookEventName"]
-        when "SessionStart" then build(payload, :started)
-        when "PreToolUse" then pre_tool_event(payload)
-        when "Stop" then stop_event(payload)
+        when "SessionStart" then build(payload, :started, terminal_id: terminal_id)
+        when "PreToolUse" then pre_tool_event(payload, terminal_id)
+        when "Stop" then stop_event(payload, terminal_id)
         end
       end
 
@@ -116,26 +116,26 @@ module AgentsControl
       # Only ask_question is subscribed/forwarded here so normal tools run without
       # spawning a relay subprocess on every safe read/edit; Ask-tier terminal
       # permission cards are caught by ScreenWatcher.
-      def pre_tool_event(payload)
+      def pre_tool_event(payload, terminal_id)
         return nil unless payload.dig("toolCall", "name") == "ask_question"
 
-        build(payload, :needs_permission,
+        build(payload, :needs_permission, terminal_id: terminal_id,
               tool_name: "ask_question",
               tool_input: payload.dig("toolCall", "args") || {})
       end
 
-      def stop_event(payload)
+      def stop_event(payload, terminal_id)
         return nil if payload["continuationActive"]
         return nil if payload["terminationReason"] == "USER_CANCELED"
 
         error = payload["error"].to_s.strip
         if !error.empty? || payload["terminationReason"] == "ERROR"
-          return build(payload, :error, text: error.empty? ? "Stopped with error" : error)
+          return build(payload, :error, text: error.empty? ? "Stopped with error" : error, terminal_id: terminal_id)
         end
 
         return nil if payload["fullyIdle"] == false
 
-        build(payload, :needs_input, text: last_assistant_text(payload["transcriptPath"]))
+        build(payload, :needs_input, text: last_assistant_text(payload["transcriptPath"]), terminal_id: terminal_id)
       end
 
       def subagent_event?(payload)

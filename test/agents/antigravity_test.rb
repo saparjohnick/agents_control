@@ -103,6 +103,14 @@ module AgentsControl
         assert_nil @agent.to_event(Fixtures.agy_hook("PreInvocation"))
       end
 
+      # Threaded through from Hooks::Server so Channel can match the
+      # exact tab a hook fired from (see TerminalId), not just cwd/agent.
+      def test_to_event_carries_the_captured_terminal_id
+        event = @agent.to_event(Fixtures::AGY_HOOK_SESSION_START, terminal_id: "w0t1p2:UUID")
+
+        assert_equal "w0t1p2:UUID", event.terminal_id
+      end
+
       # ── building responses ────────────────────────────────────────────
 
       def test_pre_tool_use_allow_maps_to_auto_approve

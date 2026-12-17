@@ -74,14 +74,14 @@ module AgentsControl
 
       def capabilities = %i[push blocking_reply]
 
-      def to_event(payload)
+      def to_event(payload, terminal_id: nil)
         case payload["hook_event_name"]
-        when "SessionStart" then build(payload, :started)
-        when "SessionEnd" then build(payload, :ended)
-        when "PermissionRequest" then permission_event(payload)
-        when "Stop" then stop_event(payload)
-        when "Notification" then notification_event(payload)
-        when "StopFailure" then build(payload, :error, text: payload["error"])
+        when "SessionStart" then build(payload, :started, terminal_id: terminal_id)
+        when "SessionEnd" then build(payload, :ended, terminal_id: terminal_id)
+        when "PermissionRequest" then permission_event(payload, terminal_id)
+        when "Stop" then stop_event(payload, terminal_id)
+        when "Notification" then notification_event(payload, terminal_id)
+        when "StopFailure" then build(payload, :error, text: payload["error"], terminal_id: terminal_id)
         end
       end
 
@@ -154,8 +154,8 @@ module AgentsControl
         )
       end
 
-      def permission_event(payload)
-        build(payload, :needs_permission,
+      def permission_event(payload, terminal_id)
+        build(payload, :needs_permission, terminal_id: terminal_id,
               tool_name: payload["tool_name"],
               tool_input: payload["tool_input"])
       end
@@ -167,16 +167,16 @@ module AgentsControl
       #
       # stop_hook_active means we're already holding this turn blocked.
       # Answering with another block would produce an infinite loop.
-      def stop_event(payload)
+      def stop_event(payload, terminal_id)
         return nil if payload["stop_hook_active"]
 
-        build(payload, :needs_input, text: payload["last_assistant_message"])
+        build(payload, :needs_input, text: payload["last_assistant_message"], terminal_id: terminal_id)
       end
 
-      def notification_event(payload)
+      def notification_event(payload, terminal_id)
         kind = payload["notificationType"] == "agent_completed" ? :finished : :progress
 
-        build(payload, kind, text: payload["message"])
+        build(payload, kind, text: payload["message"], terminal_id: terminal_id)
       end
 
       def permission_response(event, reply)
@@ -213,6 +213,13 @@ module AgentsControl
       # The settings file is already readable only by its owner, and the
       # secret protects against another process on the local port, not
       # against another user on the same account.
+      #
+      # The terminal-id headers rely on that very substitution instead
+      # — deliberately: ITERM_SESSION_ID/TMUX_PANE belong to the shell
+      # Claude Code itself was launched in, which is exactly the
+      # process whose environment this interpolation draws from (see
+      # TerminalId). An unset one expands to an empty string, which
+      # TerminalId.from_headers treats as absent.
       def hook_entry(url, name, secret, timeout)
         hook = {
           "type" => "http",
@@ -221,11 +228,17 @@ module AgentsControl
           "statusMessage" => "agents_control: waiting for a reply in Telegram",
           # This marker is how our own entries are found on uninstall,
           # without touching anyone else's.
-          "_agents_control" => true
+          "_agents_control" => true,
+          "headers" => terminal_headers,
+          "allowedEnvVars" => TerminalId::HEADERS.keys
         }
-        hook["headers"] = { "Authorization" => "Bearer #{secret}" } if secret
+        hook["headers"]["Authorization"] = "Bearer #{secret}" if secret
 
         { "hooks" => [hook] }
+      end
+
+      def terminal_headers
+        TerminalId::HEADERS.each_with_object({}) { |(var, header), out| out[header] = "$#{var}" }
       end
 
       def merge_hook(existing, entry)

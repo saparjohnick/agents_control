@@ -24,10 +24,13 @@ module AgentsControl
     ].freeze
 
     attr_reader :kind, :agent, :session_id, :cwd, :text, :options,
-                :tool_name, :tool_input, :transcript_path, :raw
+                :tool_name, :tool_input, :transcript_path, :terminal_id, :raw
 
+    # terminal_id: the tab this fired from, if a hook could capture one
+    # (see TerminalId) — nil for a terminalless session, or an older
+    # adapter payload that carries no such signal.
     def initialize(kind:, agent:, session_id:, cwd: nil, text: nil, options: [],
-                   tool_name: nil, tool_input: nil, transcript_path: nil, raw: {})
+                   tool_name: nil, tool_input: nil, transcript_path: nil, terminal_id: nil, raw: {})
       raise ArgumentError, "unknown event kind: #{kind}" unless KINDS.include?(kind)
 
       @kind = kind
@@ -39,6 +42,7 @@ module AgentsControl
       @tool_name = tool_name
       @tool_input = tool_input
       @transcript_path = transcript_path
+      @terminal_id = terminal_id
       @raw = raw
     end
 

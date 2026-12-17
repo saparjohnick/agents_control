@@ -111,7 +111,7 @@ module AgentsControl
         return respond(socket, 413, {}) if length > MAX_BODY_BYTES
 
         body = length.positive? ? socket.read(length).to_s : ""
-        result = handler.call(head[:path], parse(body))
+        result = handler.call(head[:path], parse(body), head[:headers])
         respond(socket, 200, result || {})
       rescue StandardError => e
         log("handling failed: #{e.class}: #{e.message}")

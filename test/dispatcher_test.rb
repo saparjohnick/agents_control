@@ -182,6 +182,16 @@ module AgentsControl
       assert_equal 1, @channel.remembered.size
     end
 
+    # A captured terminal id (see TerminalId) has to reach the Event
+    # Channel ends up matching against — this is the one hop between
+    # Hooks::Server reading it off a request and remember_session using
+    # it to resolve the exact tab.
+    def test_terminal_id_reaches_the_remembered_event
+      build.handle(Fixtures::HOOK_SESSION_START, terminal_id: "w0t1p2:UUID")
+
+      assert_equal "w0t1p2:UUID", @channel.remembered.first.terminal_id
+    end
+
     def test_rate_limit_is_always_reported
       build.handle(Fixtures::HOOK_RATE_LIMIT)
 

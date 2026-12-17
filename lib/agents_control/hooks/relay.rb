@@ -13,12 +13,13 @@ module AgentsControl
     # exits 0 with valid JSON so a stopped daemon or timeout never blocks
     # the agent.
     class Relay
-      def initialize(stdin: $stdin, stdout: $stdout, config: nil, secrets: nil, http: nil)
+      def initialize(stdin: $stdin, stdout: $stdout, config: nil, secrets: nil, http: nil, env: ENV)
         @stdin = stdin
         @stdout = stdout
         @config = config
         @secrets = secrets
         @http = http || DefaultHttp.new
+        @env = env
       end
 
       def run
@@ -45,13 +46,17 @@ module AgentsControl
         {}
       end
 
+      # This relay is a real subprocess of the tab Antigravity is running
+      # in — unlike Claude Code's HTTP hook, which fires from the
+      # `claude` process itself — so the tab's own ITERM_SESSION_ID or
+      # TMUX_PANE is sitting right here in @env, free for the taking.
       def forward(event_name, raw)
         port = config.get("hooks.port", Daemon::DEFAULT_PORT).to_i
         secret = secrets.get(:hook_secret)
         timeout = config.get("answers.reply_timeout", 600).to_i + 60
 
         @http.post(host: Server::HOST, port: port, path: "/#{event_name}",
-                   body: raw, secret: secret, timeout: timeout)
+                   body: raw, secret: secret, timeout: timeout, headers: TerminalId.headers_for(@env))
       end
 
       def usable?(response) = response.is_a?(Hash) && !response.empty?
@@ -79,10 +84,11 @@ module AgentsControl
 
       # Loopback-only HTTP client for the local daemon.
       class DefaultHttp
-        def post(host:, port:, path:, body:, secret:, timeout:)
+        def post(host:, port:, path:, body:, secret:, timeout:, headers: {})
           request = Net::HTTP::Post.new(path)
           request["Content-Type"] = "application/json"
           request["Authorization"] = "Bearer #{secret}" if secret && !secret.empty?
+          headers.each { |name, value| request[name] = value }
           request.body = body
 
           response = Net::HTTP.start(host, port, open_timeout: 5, read_timeout: timeout) do |http|

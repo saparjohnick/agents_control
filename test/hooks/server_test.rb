@@ -18,6 +18,17 @@ module AgentsControl
         assert_equal({ "echo" => "Stop" }, post("/Stop", Fixtures::HOOK_STOP))
       end
 
+      # Headers carry a captured terminal id through to the dispatcher
+      # (see TerminalId) — the handler needs them alongside the payload.
+      def test_handler_receives_request_headers
+        seen = nil
+        start { |_path, _payload, headers| seen = headers; {} }
+
+        post("/Stop", Fixtures::HOOK_STOP, headers: { "X-Iterm-Session" => "w0t1p2:UUID" })
+
+        assert_equal "w0t1p2:UUID", seen["x-iterm-session"]
+      end
+
       def test_path_identifies_the_event
         seen = nil
         start { |path, _payload| seen = path; {} }
@@ -162,8 +173,8 @@ module AgentsControl
 
       def start(&handler) = @server.start(&handler)
 
-      def post(path, payload)
-        JSON.parse(raw_post(path, payload).body)
+      def post(path, payload, headers: {})
+        JSON.parse(raw_post(path, payload, headers: headers).body)
       end
 
       def raw_post(path, payload, secret: "s3cret", headers: {})

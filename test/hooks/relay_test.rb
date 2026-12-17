@@ -16,8 +16,9 @@ module AgentsControl
           @requests = []
         end
 
-        def post(host:, port:, path:, body:, secret:, timeout:)
-          @requests << { host: host, port: port, path: path, body: body, secret: secret, timeout: timeout }
+        def post(host:, port:, path:, body:, secret:, timeout:, headers: {})
+          @requests << { host: host, port: port, path: path, body: body, secret: secret,
+                        timeout: timeout, headers: headers }
           raise @error if @error
 
           @response
@@ -50,6 +51,25 @@ module AgentsControl
 
       # Antigravity denies PreToolUse when {} is returned — empty daemon
       # responses (present mode) must translate to explicit "allow".
+      # The relay is a real subprocess of the tab Antigravity runs in, so
+      # the tab's own ITERM_SESSION_ID is just sitting in its ENV —
+      # forwarded here so Hooks::Server can match the exact tab instead
+      # of guessing by cwd/agent (see TerminalId).
+      def test_forwards_the_tabs_terminal_id_as_a_header
+        http = FakeRelayHttp.new(response: { "decision" => "auto_approve" })
+        out = run_relay(Fixtures::AGY_HOOK_PRE_TOOL_USE, http: http, env: { "ITERM_SESSION_ID" => "w0t1p2:UUID" })
+
+        assert_equal({ "decision" => "auto_approve" }, JSON.parse(out))
+        assert_equal({ "x-iterm-session" => "w0t1p2:UUID" }, http.requests.first[:headers])
+      end
+
+      def test_forwards_no_terminal_header_outside_any_terminal
+        http = FakeRelayHttp.new(response: { "decision" => "auto_approve" })
+        run_relay(Fixtures::AGY_HOOK_PRE_TOOL_USE, http: http, env: {})
+
+        assert_empty http.requests.first[:headers]
+      end
+
       def test_empty_daemon_response_falls_back_to_allow_for_pre_tool_use_and_stop
         pre_out = run_relay(Fixtures::AGY_HOOK_PRE_TOOL_USE, http: FakeRelayHttp.new(response: {}))
         stop_out = run_relay(Fixtures::AGY_HOOK_STOP, http: FakeRelayHttp.new(response: {}))
@@ -82,10 +102,11 @@ module AgentsControl
 
       private
 
-      def run_relay(payload, http:)
+      def run_relay(payload, http:, env: {})
         stdout = StringIO.new
         stdin = StringIO.new(JSON.generate(payload))
-        status = Relay.new(stdin: stdin, stdout: stdout, config: @config, secrets: @secrets, http: http).run
+        status = Relay.new(stdin: stdin, stdout: stdout, config: @config, secrets: @secrets,
+                           http: http, env: env).run
 
         assert_equal 0, status
         stdout.string

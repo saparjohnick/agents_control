@@ -153,6 +153,38 @@ module AgentsControl
           assert_equal "A1", @store.get("agent_session:#{agy_event.session_id}")
         end
 
+        # Reproduces a real report: hrtechai had two live `agy` tabs open
+        # in the same directory at once, so cwd+agent matched both and
+        # the first message had to ask "which one?". A captured
+        # terminal_id (iTerm2's ITERM_SESSION_ID, forwarded by the
+        # Antigravity relay — see TerminalId) names the exact tab a hook
+        # fired from, so this resolves immediately even though the
+        # cwd/agent ambiguity is still there underneath.
+        def test_remember_session_resolves_exactly_via_terminal_id_even_when_cwd_is_ambiguous
+          tab_a = Session.new(id: "A1", backend: :iterm2, tty: "/dev/ttys031",
+                             cwd: Fixtures::CWD, agent: :antigravity)
+          tab_b = Session.new(id: "A2", backend: :iterm2, tty: "/dev/ttys040",
+                             cwd: Fixtures::CWD, agent: :antigravity)
+          channel = channel_with_registry(FakeRegistry.new([tab_a, tab_b]))
+          event = Agents::Antigravity.new.to_event(Fixtures::AGY_HOOK_SESSION_START, terminal_id: "A2")
+
+          channel.remember_session(event)
+
+          assert_equal "A2", @store.get("agent_session:#{event.session_id}")
+        end
+
+        # A terminal_id that matches nothing live (a closed tab, or a
+        # stray header) falls back to the cwd/agent heuristic instead of
+        # giving up outright.
+        def test_remember_session_falls_back_to_cwd_match_when_terminal_id_is_stale
+          channel = channel_with_registry(FakeRegistry.new([agent_session("S1")]))
+          event = Agents::ClaudeCode.new.to_event(Fixtures::HOOK_SESSION_START, terminal_id: "closed-tab")
+
+          channel.remember_session(event)
+
+          assert_equal "S1", @store.get("agent_session:#{event.session_id}")
+        end
+
         # ── session routing ────────────────────────────────────────────────
         #
         # Claude's own session_id is unrelated to any terminal — remember_session
@@ -599,6 +631,8 @@ module AgentsControl
           def refresh = self
 
           def agents = @sessions
+
+          def find(id) = @sessions.find { |session| session.id == id }
         end
       end
     end

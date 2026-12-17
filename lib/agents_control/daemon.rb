@@ -140,13 +140,13 @@ module AgentsControl
         logger: @logger
       )
 
-      server.start do |_path, payload|
+      server.start do |_path, payload, headers|
         # Any event means a human was just working with the agent. This
         # is how the anchor scheduler knows whether a rate-limit window
         # is open — no separate polling needed.
         @store.put(Time.now.to_i, ttl: 86_400, key: Anchors::Scheduler::ACTIVITY_KEY)
 
-        dispatcher.handle(payload)
+        dispatcher.handle(payload, terminal_id: TerminalId.from_headers(headers))
       end
     end
 

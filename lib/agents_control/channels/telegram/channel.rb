@@ -347,7 +347,19 @@ module AgentsControl
           option_buttons(session, question)
         end
 
+        # A captured terminal_id (see TerminalId) names the exact tab a
+        # hook fired from, independent of cwd or which agent runs there
+        # — so it's checked first and, if it's live, settles this with
+        # no guessing at all. The cwd/agent heuristic stays as a
+        # fallback for what it can't cover: a terminalless session (no
+        # tab to have a terminal_id in the first place), or an older
+        # cached target from before this was captured.
         def resolve_session(event)
+          if event.terminal_id
+            exact = registry.refresh.find(event.terminal_id)
+            return exact if exact
+          end
+
           matches = registry.refresh.agents.select do |s|
             s.cwd == event.cwd && !s.terminalless? && s.agent == event.agent
           end

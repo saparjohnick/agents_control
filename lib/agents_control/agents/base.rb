@@ -36,7 +36,10 @@ module AgentsControl
       def supports?(capability) = capabilities.include?(capability)
 
       # hook payload → Event, or nil if the event isn't interesting.
-      def to_event(_payload) = raise(NotImplementedError)
+      # terminal_id: the tab the hook fired from, if Hooks::Server could
+      # capture one (see TerminalId) — threaded through to Event so
+      # Channel can match the exact tab instead of guessing by cwd/agent.
+      def to_event(_payload, terminal_id: nil) = raise(NotImplementedError)
 
       # Reply → the hook response body.
       def to_response(_event, _reply) = raise(NotImplementedError)
