@@ -106,6 +106,39 @@ module AgentsControl
         assert_equal 4, sessions.size
       end
 
+      # Reproduces a real report: Router, the attachment queue, every
+      # watcher, and each Hooks::Server connection thread all build their
+      # own Registry, and so their own ITerm2 — with no shared cache to
+      # dedupe a burst of these the way Registry's own Mutex does within
+      # one instance (see registry_test.rb's concurrent-calls case).
+      # Two AppleEvents landing on iTerm2 at the same instant can make
+      # even the retry above fail twice in a row — not iTerm2 being
+      # down, just two scripts contending for its scripting bridge. The
+      # fix is a class-level Mutex, so this must hold across separate
+      # instances, not just within one.
+      def test_concurrent_scans_from_separate_instances_are_serialized
+        intervals = []
+        guard = Mutex.new
+        slow_osascript = lambda do |argv|
+          match = argv.any? { |arg| arg.to_s.include?("osascript") }
+          next match unless match
+
+          start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          sleep(0.05)
+          guard.synchronize { intervals << [start, Process.clock_gettime(Process::CLOCK_MONOTONIC)] }
+          match
+        end
+        executor = FakeExecutor.new(slow_osascript => Fixtures::ITERM)
+        one = ITerm2.new(executor: executor)
+        two = ITerm2.new(executor: executor)
+
+        [Thread.new { one.sessions }, Thread.new { two.sessions }].each(&:join)
+
+        assert_equal 2, intervals.size
+        first, second = intervals.sort
+        assert_operator first.last, :<=, second.first
+      end
+
       # The script goes over stdin, values via argv. Otherwise a session
       # identifier or an arbitrary user command becomes an AppleScript injection.
       def test_values_are_passed_as_arguments_not_interpolated_into_script

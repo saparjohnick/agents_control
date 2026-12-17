@@ -166,13 +166,26 @@ module AgentsControl
         result.success? && !result.stdout.include?("missing")
       end
 
+      # Every Registry (Router's, the attachment queue's, each watcher's,
+      # and one per Hooks::Server connection thread — a new thread per
+      # hook event) builds its own ITerm2 instance with no shared state,
+      # so without this they'd dispatch AppleEvents at iTerm2 fully
+      # uncoordinated. A burst of hook events from a busy agent lines
+      # several of these up at once, and concurrent AppleEvents are
+      # exactly the kind of thing that makes even the retry above fail
+      # twice in a row — not iTerm2 being down, just two scripts
+      # fighting over its scripting bridge at the same instant. A class
+      # (not instance) Mutex, since the whole point is serializing across
+      # every ITerm2 instance in the process, not just within one.
+      MUTEX = Mutex.new
+
       def osascript(script, *args)
         binary = Which.find("osascript")
         return Executor::Result.new(stdout: "", stderr: "osascript not found", status: 127) unless binary
 
         # Scanning fifteen sessions takes ~0.9s; give it headroom for a
         # slow AppleEvent, but not forever — iTerm2 itself can hang.
-        executor.run(binary, "-", *args, stdin: script, timeout: 20)
+        MUTEX.synchronize { executor.run(binary, "-", *args, stdin: script, timeout: 20) }
       end
     end
   end
