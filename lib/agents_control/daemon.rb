@@ -79,6 +79,7 @@ module AgentsControl
       @scheduler&.stop
       @screen_watcher&.stop
       @rate_limit_watcher&.stop
+      @hook_watcher&.stop
       @auto_reloader&.stop
       @auto_updater&.stop
       remove_agents
