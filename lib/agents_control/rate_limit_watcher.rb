@@ -12,6 +12,14 @@ module AgentsControl
   #   You've hit your session limit · resets 2am (Europe/Zurich)
   #   You've hit your weekly limit · resets Oct 9, 10am
   #
+  # Claude Code only: confirmed by a live report that Antigravity's own
+  # "Individual quota reached ... Resets in Xh" banner, despite matching
+  # the same wording/shape, is not the same kind of event — the session
+  # isn't actually stuck waiting the way Claude Code's real rate limit
+  # is, so promising to type a continuation days later is a false
+  # assurance, not a fix for anything. Revisit if Antigravity's own
+  # stop/resume behavior is ever confirmed to match.
+  #
   # Goes through the full Registry, not just tmux (unlike ScreenWatcher)
   # — a limit doesn't hit every few seconds, so polling once a minute
   # keeps the cost of scanning iTerm2 via AppleScript low.
@@ -86,7 +94,7 @@ module AgentsControl
     def enabled? = @config.get("answers.auto_resume_after_limit", true)
 
     def candidates
-      @registry.refresh.agents.reject(&:terminalless?)
+      @registry.refresh.agents.reject(&:terminalless?).select { |session| session.agent == :claude_code }
     rescue StandardError
       []
     end
