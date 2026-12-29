@@ -60,6 +60,7 @@ module AgentsControl
       trap_reload
       install_agents
       verify_hooks
+      start_hook_watcher
       publish_commands
       start_bot
 
