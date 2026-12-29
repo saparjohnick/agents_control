@@ -184,6 +184,16 @@ module AgentsControl
       ).start
     end
 
+    # Catches a hook entry going missing between reloads — someone
+    # else's tool rewriting the same config file wholesale, a hand
+    # edit, anything — long before the next `git pull` would.
+    def start_hook_watcher
+      @hook_watcher = HookWatcher.new(
+        agents: agents, url: server.url, secret: hook_secret, timeout: hook_timeout,
+        interval: @config.get("daemon.hook_watch_interval", 300), config: @config, logger: @logger
+      ).start
+    end
+
     def start_auto_reloader
       @auto_reloader = AutoReloader.new(config: @config, logger: @logger) { reload! }.start
     end
