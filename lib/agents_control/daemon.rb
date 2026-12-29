@@ -247,14 +247,15 @@ module AgentsControl
       @installed = true
 
       agents.each do |agent|
-        # Headroom over the reply timeout: the hook has to outlive our
-        # own timeout, not get cut off a second before it.
-        agent.install!(server.url, secret: hook_secret,
-                                   timeout: @config.get("answers.reply_timeout", 600) + 60)
+        agent.install!(server.url, secret: hook_secret, timeout: hook_timeout)
       rescue StandardError => e
         log("couldn't connect #{agent.key}: #{e.message}")
       end
     end
+
+    # Headroom over the reply timeout: the hook has to outlive our own
+    # timeout, not get cut off a second before it.
+    def hook_timeout = @config.get("answers.reply_timeout", 600) + 60
 
     # Self-check: does an event from the agent actually reach us. The
     # entry in settings.json and the live server can drift apart — for
