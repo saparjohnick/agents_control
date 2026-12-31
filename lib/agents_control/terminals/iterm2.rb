@@ -13,9 +13,12 @@ module AgentsControl
     # is built on demand rather than polled on a timer. Agent state
     # comes from hooks, not from here.
     class ITerm2 < Base
-      # The session identifier matches the ITERM_SESSION_ID variable that
-      # iTerm2 puts in a tab's environment. A hook uses it to tie an
-      # agent session to a specific tab.
+      # The session identifier is the same UUID iTerm2 puts in a tab's
+      # ITERM_SESSION_ID environment variable, minus that variable's
+      # "w<window>t<tab>p<pane>:" prefix — confirmed live, not assumed:
+      # `id of s` and the env var differ by exactly that prefix. A hook
+      # captures the env var to tie an agent session to a specific tab,
+      # and strips the prefix before comparing (see TerminalId).
       LIST = <<~APPLESCRIPT
         on run argv
           set fs to (character id 31)

@@ -66,6 +66,26 @@ module AgentsControl
       assert backend.sent_text, "weekly limit entry must survive in store past 24h"
     end
 
+    # Live report: Antigravity's own "Individual quota reached" banner
+    # matches the same wording/shape as the formats above, but isn't the
+    # same kind of event — the agent isn't actually stuck waiting on it
+    # the way Claude Code's real rate limit is, so acting on it would be
+    # a false assurance ("I'll send Continue in 69h") for a session that
+    # was never really blocked. Scoped out at the candidates level so
+    # this never even captures the screen for an Antigravity tab.
+    def test_does_not_act_on_quota_messages_from_antigravity_sessions
+      agy_session = Session.new(id: "A1", backend: :iterm2, tty: "/dev/ttys040",
+                                cwd: "/tmp", agent: :antigravity)
+      backend = FakeBackend.new("Individual quota reached. Please upgrade your subscription " \
+                                "to increase your limits. Resets in 69h11m30s.")
+      registry = FakeRegistry.new(agy_session, backend)
+
+      RateLimitWatcher.new(registry: registry, config: @config, store: @store,
+                           api: @api, clock: -> { @now }).tick
+
+      assert_empty @api.sent
+    end
+
     # `/usage` prints remaining quota ("Refreshes in ..."), not exhaustion.
     def test_ignores_antigravity_usage_overlay_refreshes_text
       usage = <<~TEXT

@@ -60,6 +60,7 @@ module AgentsControl
       trap_reload
       install_agents
       verify_hooks
+      start_hook_watcher
       publish_commands
       start_bot
 
@@ -78,6 +79,7 @@ module AgentsControl
       @scheduler&.stop
       @screen_watcher&.stop
       @rate_limit_watcher&.stop
+      @hook_watcher&.stop
       @auto_reloader&.stop
       @auto_updater&.stop
       remove_agents
@@ -182,6 +184,16 @@ module AgentsControl
       ).start
     end
 
+    # Catches a hook entry going missing between reloads — someone
+    # else's tool rewriting the same config file wholesale, a hand
+    # edit, anything — long before the next `git pull` would.
+    def start_hook_watcher
+      @hook_watcher = HookWatcher.new(
+        agents: agents, url: server.url, secret: hook_secret, timeout: hook_timeout,
+        interval: @config.get("daemon.hook_watch_interval", 300), config: @config, logger: @logger
+      ).start
+    end
+
     def start_auto_reloader
       @auto_reloader = AutoReloader.new(config: @config, logger: @logger) { reload! }.start
     end
@@ -245,14 +257,15 @@ module AgentsControl
       @installed = true
 
       agents.each do |agent|
-        # Headroom over the reply timeout: the hook has to outlive our
-        # own timeout, not get cut off a second before it.
-        agent.install!(server.url, secret: hook_secret,
-                                   timeout: @config.get("answers.reply_timeout", 600) + 60)
+        agent.install!(server.url, secret: hook_secret, timeout: hook_timeout)
       rescue StandardError => e
         log("couldn't connect #{agent.key}: #{e.message}")
       end
     end
+
+    # Headroom over the reply timeout: the hook has to outlive our own
+    # timeout, not get cut off a second before it.
+    def hook_timeout = @config.get("answers.reply_timeout", 600) + 60
 
     # Self-check: does an event from the agent actually reach us. The
     # entry in settings.json and the live server can drift apart — for
