@@ -362,6 +362,15 @@ quota exhaustion messages like "5-hour limit reached - resets 3pm (UTC)",
 (ignoring code diffs and remaining-quota status lines) and types the
 continuation itself once the time comes (with a minute of headroom).
 
+**Hooks going missing** (`daemon.hook_watch`, on by default, polled
+every 5 minutes — `daemon.hook_watch_interval`). `install_agents` only
+runs at boot or reload; if something else rewrites the same config file
+wholesale in between — another tool managing its own hooks, a hand
+edit — instead of merging, it erases our entry and events stop arriving
+until someone notices and restarts by hand. This checks each agent's
+`installed?` on an interval and reinstalls whichever one has gone
+missing, the same way `verify_hooks` checks once at boot.
+
 ## Checking and autostart
 
 ```sh
