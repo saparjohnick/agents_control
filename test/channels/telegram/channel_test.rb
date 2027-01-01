@@ -574,6 +574,39 @@ module AgentsControl
           end
         end
 
+        # ── Telegram rate-limits us ─────────────────────────────────────
+
+        # A 429 is as transient as a dropped network — it must be
+        # resent, not treated like a rejection nothing will fix.
+        def test_a_rate_limited_message_goes_out_once_the_limit_clears
+          api = RateLimitedApi.new(@api, failures: 2)
+          deferred = []
+          channel = Channel.new(api: api, store: @store, config: @config,
+                                later: ->(&work) { deferred << work }, sleeper: ->(_) {})
+
+          channel.notify(event(text: "build finished"))
+
+          assert_empty @api.sent, "the hook must not wait for Telegram's rate limit"
+          deferred.each(&:call)
+          assert_includes @api.last_text, "build finished"
+        end
+
+        # Every send gets a 429 until `failures` run out.
+        class RateLimitedApi < SimpleDelegator
+          def initialize(api, failures:)
+            super(api)
+            @failures = failures
+            @attempts = 0
+          end
+
+          def send_message(**args)
+            @attempts += 1
+            raise Api::TooManyRequests.new("sendMessage: too many requests", 1) if @attempts <= @failures
+
+            super
+          end
+        end
+
         private
 
         def event(text: "question")

@@ -99,7 +99,11 @@ module AgentsControl
             body = "#{continuation_marker(i, chunks.size, event)}#{chunks[i]}"
             sent = begin
               send_formatted(chat_id, body, i == chunks.size - 1 ? markup : nil)
-            rescue Api::Unavailable
+            rescue Api::Unavailable, Api::TooManyRequests
+              # Both transient, same as Bot's own getUpdates loop and
+              # Router's attachment delivery treat them — a rate limit
+              # outlasted here is exactly what resend_later's backoff is
+              # for, not a reason to give up on the message.
               return i
             end
             remember(chat_id, sent, event, question_id) if event
